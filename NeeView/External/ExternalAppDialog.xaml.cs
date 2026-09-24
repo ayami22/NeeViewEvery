@@ -1,6 +1,5 @@
 ﻿using NeeView.Windows;
 using System;
-using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
@@ -56,7 +55,7 @@ namespace NeeView
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop, true))
             {
-                e.Effects = e.Data.GetNormalizedFileDrop().Any(x => File.Exists(x)) ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Effects = e.Data.GetNormalizedFileDrop().Any(x => FileIO.FileExists(x)) ? DragDropEffects.Copy : DragDropEffects.None;
                 e.Handled = true;
             }
         }
@@ -65,7 +64,7 @@ namespace NeeView
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop, true))
             {
-                foreach (var path in e.Data.GetNormalizedFileDrop().Where(x => File.Exists(x)))
+                foreach (var path in e.Data.GetNormalizedFileDrop().Where(x => FileIO.FileExists(x)))
                 {
                     _vm.Add(path);
                 }

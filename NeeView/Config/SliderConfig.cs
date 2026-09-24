@@ -1,25 +1,27 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class SliderConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class SliderConfig : ObservableObject
     {
-        private bool _isVisible;
-        private bool _isIsHidePageSlider;
-        private double _sliderOpacity = 1.0;
-        private SliderIndexLayout _sliderIndexLayout = SliderIndexLayout.Right;
-        private SliderDirection _sliderDirection = SliderDirection.SyncBookReadDirection;
-        private bool _isSliderLinkedFilmStrip = true;
-        private bool _isHidePageSliderInAutoHideMode = true;
-        private bool _isSyncPageMode;
-        private bool _isEnabled = true;
-        private bool _isVisiblePlaylistMark = true;
-        private double _thickness = 25.0;
-
+        [IgnoreEquality] private bool _isVisible;
+        [DefaultEquality] private bool _isIsHidePageSlider;
+        [DefaultEquality] private double _sliderOpacity = 1.0;
+        [DefaultEquality] private SliderIndexLayout _sliderIndexLayout = SliderIndexLayout.Right;
+        [DefaultEquality] private SliderDirection _sliderDirection = SliderDirection.SyncBookReadDirection;
+        [DefaultEquality] private bool _isSliderLinkedFilmStrip = true;
+        [DefaultEquality] private bool _isHidePageSliderInAutoHideMode = true;
+        [DefaultEquality] private bool _isSyncPageMode;
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private bool _isVisiblePlaylistMark = true;
+        [DefaultEquality] private double _thickness = 25.0;
+        [DefaultEquality] private SliderMouseWheelAction _mouseWheelAction;
 
         [JsonIgnore]
         [PropertyMapReadOnly]
@@ -71,7 +73,7 @@ namespace NeeView
         public double Thickness
         {
             get { return _thickness; }
-            set { SetProperty(ref _thickness, MathUtility.Clamp(value, 15.0, 50.0)); }
+            set { SetProperty(ref _thickness, AppMath.Round(MathUtility.Clamp(value, 15.0, 50.0))); }
         }
 
         // スライダー透明度
@@ -79,7 +81,7 @@ namespace NeeView
         public double Opacity
         {
             get { return _sliderOpacity; }
-            set { SetProperty(ref _sliderOpacity, value); }
+            set { SetProperty(ref _sliderOpacity, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -123,6 +125,16 @@ namespace NeeView
             set { SetProperty(ref _isSyncPageMode, value); }
         }
 
+        /// <summary>
+        /// マウスホイール挙動
+        /// </summary>
+        [PropertyMember]
+        public SliderMouseWheelAction MouseWheelAction
+        {
+            get { return _mouseWheelAction; }
+            set { SetProperty(ref _mouseWheelAction, value); }
+        }
+
 
         #region Obsolete
 
@@ -135,5 +147,19 @@ namespace NeeView
         }
 
         #endregion Obsoletet
+    }
+
+
+    public enum SliderMouseWheelAction
+    {
+        /// <summary>
+        /// ページ移動
+        /// </summary>
+        MovePage,
+
+        /// <summary>
+        /// コマンド依存
+        /// </summary>
+        CommandDependent,
     }
 }

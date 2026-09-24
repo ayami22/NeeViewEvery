@@ -1,5 +1,4 @@
-﻿using NeeView.Interop;
-using NeeView.Native;
+﻿using NeeView.Native;
 using NeeView.Properties;
 using NeeView.Text.SimpleHtmlBuilder;
 using NeeView.Windows;
@@ -11,6 +10,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Windows.Win32;
 
 namespace NeeView
 {
@@ -28,27 +30,48 @@ namespace NeeView
         private readonly int _tickBase = System.Environment.TickCount;
         private CommandLineOption? _option;
         private MultiBootService? _multiBootService;
+        private readonly AppProcess _appProcess = new();
 
 
-        // オプション設定
+        /// <summary>
+        /// オプション設定
+        /// </summary>
         public CommandLineOption Option => _option ?? throw new InvalidOperationException("_option must not be null");
 
-        // システムロック
+        /// <summary>
+        /// システムロック
+        /// </summary>
         public System.Threading.Lock Lock { get; } = new();
 
-        // 起動日時
+        /// <summary>
+        /// 起動日時
+        /// </summary>
         public DateTime StartTime { get; private set; }
 
-        // 開発用：ストップウォッチ
+        /// <summary>
+        /// 開発用：ストップウォッチ
+        /// </summary>
         public Stopwatch Stopwatch { get; private set; } = new();
 
-        // MainWindowはLoad完了している？
+        /// <summary>
+        /// MainWindowはLoad完了している？
+        /// </summary>
         public bool IsMainWindowLoaded { get; set; }
 
         /// <summary>
         /// アプリの起動時間(ms)取得
         /// </summary>
         public int TickCount => System.Environment.TickCount - _tickBase;
+
+        /// <summary>
+        /// トレースログは有効？
+        /// </summary>
+        public bool IsTraceLogEnabled { get; set; }
+
+        /// <summary>
+        /// データ初期化シーケンス
+        /// </summary>
+        public AppSequence Sequence { get; } = new();
 
 
         /// <summary>
@@ -62,16 +85,7 @@ namespace NeeView
             Stopwatch.Start();
 
             // DLL 検索パスから現在の作業ディレクトリ (CWD) を削除
-            NativeMethods.SetDllDirectory("");
-
-#if TRACE_LOG
-            var nowTime = DateTime.Now;
-            var traceLogFilename = $"Trace{nowTime.ToString("yyMMdHHmmss")}.log";
-            StreamWriter sw = new StreamWriter(traceLogFilename) { AutoFlush = true };
-            TextWriterTraceListener twtl = new TextWriterTraceListener(TextWriter.Synchronized(sw), "MyListener");
-            Trace.Listeners.Add(twtl);
-            Trace.WriteLine($"Trace: Start ({nowTime})");
-#endif
+            PInvoke.SetDllDirectory("");
 
             // 起動処理排他ロック取得。時間内 (30sec) に獲得できなければアプリ終了
             var bootLock = new BootProcessLock(30 * 1000);
@@ -81,16 +95,28 @@ namespace NeeView
 
             try
             {
+#if !DEBUG
+                Trace.Listeners.Clear();
+#endif
+
                 // [開発用] ログ出力設定
                 if (!string.IsNullOrEmpty(Environment.LogFile))
                 {
-                    var twtl = new TextWriterTraceListener(Environment.LogFile, "TraceLog");
-                    Trace.Listeners.Add(twtl);
+                    var traceListener = new TextWriterTraceListener(Environment.LogFile, "TraceLog");
+                    Trace.Listeners.Add(traceListener);
                     Trace.AutoFlush = true;
                     Trace.WriteLine(System.Environment.NewLine + new string('=', 80));
+                    IsTraceLogEnabled = true;
                 }
 
                 Trace.WriteLine($"App.Startup: PID={System.Environment.ProcessId}: {DateTime.Now}");
+
+                // ソフトウェアレンダリング
+                if (AppSettings.Current.SoftwareRendering)
+                {
+                    Trace.WriteLine("Software Rendering: ON");
+                    RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+                }
 
                 // 未処理例外ハンドル
                 InitializeUnhandledException();
@@ -116,7 +142,7 @@ namespace NeeView
                 bootLock.Dispose();
             }
 
-            Trace.WriteLine($"App.Initialized: {Stopwatch.ElapsedMilliseconds}ms");
+            Debug.WriteLine($"App.Initialized: {Stopwatch.ElapsedMilliseconds}ms");
 
             // ToolTipService default properties
             ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(DependencyObject), new FrameworkPropertyMetadata(0));
@@ -124,38 +150,69 @@ namespace NeeView
             this.ShutdownMode = ShutdownMode.OnMainWindowClose;
 
             // メインウィンドウ起動
+            Trace.WriteLine("Create MainWindow");
             var mainWindow = new MainWindow();
             WindowParameters.Initialize(mainWindow);
 
             NVInterop.NVFpReset();
+
+            Trace.WriteLine("Show MainWindow");
             mainWindow.Show();
 
             MessageDialog.IsShowInTaskBar = false;
         }
 
+        /// <summary>
+        /// 指定プロセスの終了を待機
+        /// </summary>
+        /// <param name="pid"></param>
+        private static async Task WaitForProcessExitAsync(int pid)
+        {
+            try
+            {
+                var proc = Process.GetProcessById(pid);
+                await proc.WaitForExitAsync();
+            }
+            catch
+            {
+            }
+        }
+
         /// <summary> 
         /// 初期化 
         /// </summary>
-        private async ValueTask InitializeAsync(StartupEventArgs e)
+        private async Task InitializeAsync(StartupEventArgs e)
         {
             Debug.WriteLine($"App.InitializeAsync...: {Stopwatch.ElapsedMilliseconds}ms");
 
             this.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            // コマンドライン引数処理
+            Trace.WriteLine("Parse commandline options");
+            _option = ParseCommandLineOption(e.Args);
+
+            // 待機プロセス指定があれば、そのプロセスの終了を待つ
+            if (_option.WaitProcess is not null && int.TryParse(_option.WaitProcess, out var pid))
+            {
+                Trace.WriteLine($"Wait other process exit ({pid})");
+                await WaitForProcessExitAsync(pid);
+            }
+
             // AnimatedImage ライブラリ初期化
+            Trace.WriteLine("Initialize AnimatedImage");
             AnimatedImageChecker.InitializeLibrary();
 
             // APPXデータフォルダ移動 (ver.38)
+            Trace.WriteLine("Correct LocalAppDataFolder (v38.0)");
             Environment.CorrectLocalAppDataFolder();
-
-            // コマンドライン引数処理
-            _option = ParseCommandLineOption(e.Args);
 
             // カレントディレクトリを実行ファイルの場所に変更。ファイルロック回避のため
             System.IO.Directory.SetCurrentDirectory(Environment.AssemblyFolder);
 
             // 多重起動サービス起動
+            Trace.WriteLine("Run multi boot service");
             _multiBootService = new MultiBootService();
+            await _multiBootService.UpdateServerProcess();
 
             // セカンドプロセス判定
             Environment.IsSecondProcess = _multiBootService.IsServerExists;
@@ -163,13 +220,16 @@ namespace NeeView
             DebugStamp("UserSettingLoading...");
 
             // load UserSetting bytes
+            Trace.WriteLine("Load UserSetting bytes");
             UserSetting? setting = null;
             var settingResource = new UserSettingResource(_option.SettingFilename);
 
             // create boot setting
+            Trace.WriteLine("Create boot setting");
             var boot = settingResource.LoadBootSetting();
             if (boot is null)
             {
+                Trace.WriteLine("Create full setting");
                 setting = CreateUserSetting(settingResource);
                 Debug.Assert(setting.Config is not null);
                 boot = BootSetting.Create(setting.Config);
@@ -178,23 +238,35 @@ namespace NeeView
             // If multiple launches are not possible, send parameters to the main app to terminate.
             if (!CanStart(boot.IsMultiBootEnabled))
             {
-                await _multiBootService.RemoteLoadAsAsync(Option.Values);
+                Trace.WriteLine("Call main app...");
+                await _multiBootService.RemoteRestartAsync(e.Args);
                 throw new OperationCanceledException("Already started.");
             }
 
+            // run remote command server
+            Trace.WriteLine("Run remote command server");
+            AppRemoteCommandServer.Current.Start();
+
             // show splash screen
+            Trace.WriteLine("Show splash screen");
             ShowSplashScreen(boot);
 
             // initialize before UserSetting
+            Trace.WriteLine("Initialize Text Resource");
             var language = _option.Language ?? boot.Language;
             InitializeTextResource(language);
+
+            Trace.WriteLine("Initialize HtmlNode");
             InitializeHtmlNode();
+
+            Trace.WriteLine("Initialize CommandTable");
             InitializeCommandTable();
 
             // ensure UserSetting
+            Trace.WriteLine("Ensure UserSetting");
             setting ??= CreateUserSetting(settingResource);
             SaveData.Current.SetUserSettingFileStamp(setting.FileStamp);
-            UserSettingTools.Restore(setting, replaceConfig: true);
+            UserSettingTools.Restore(setting, UserSettingLoadOption.ReplaceConfig);
 
             // fix language
             if (_option.Language is null)
@@ -212,17 +284,34 @@ namespace NeeView
             }
 
             // initialize after UserSetting
-            InitializeSupportFileType(Config.Current);
+            Trace.WriteLine("Initialize temporary");
             InitializeTemporary(Config.Current);
+
+            Trace.WriteLine("Initialize ImeKey");
             InitializeImeKey(Config.Current);
+
+            Trace.WriteLine("Initialize theme");
             InitializeTheme();
+
+            AppState.Current.Initialize();
+
+            // タスクトレイ起動が指定されているのにタスクトレイが有効でない場合は起動できない
+            if (Option.IsTray == SwitchOption.on && !AppState.Current.IsTaskTrayEnabled)
+            {
+                throw new OperationCanceledException("It cannot be launched because it is already running in the system tray.");
+            }
+        }
+
+        public void SetCommandLineOption(CommandLineOption option)
+        {
+            _option = option;
         }
 
         /// <summary>
         /// コマンドライン引数処理
         /// </summary>
         /// <returns></returns>
-        private CommandLineOption ParseCommandLineOption(string[] args)
+        public CommandLineOption ParseCommandLineOption(string[] args)
         {
             // コマンドライン引数処理
             var option = ParseArguments(args);
@@ -310,18 +399,6 @@ namespace NeeView
         }
 
         /// <summary>
-        /// 画像拡張子初期化
-        /// </summary>
-        private void InitializeSupportFileType(Config config)
-        {
-            using var span = DebugSpan();
-            if (config.Image.Standard.SupportFileTypes is null)
-            {
-                config.Image.Standard.SupportFileTypes = PictureFileExtensionTools.CreateDefaultSupportedFileTypes(config.Image.Standard.UseWicInformation);
-            }
-        }
-
-        /// <summary>
         /// テンポラリーの場所
         /// </summary>
         private void InitializeTemporary(Config config)
@@ -357,7 +434,7 @@ namespace NeeView
         /// </summary>
         public void ShowSplashScreen(BootSetting bootSetting)
         {
-            if (bootSetting.IsSplashScreenEnabled && CanStart(bootSetting.IsMultiBootEnabled) && !this.Option.IsVersion)
+            if (bootSetting.IsSplashScreenEnabled && CanStart(bootSetting.IsMultiBootEnabled) && !this.Option.IsVersion && Option.IsTray != SwitchOption.on)
             {
                 if (_isSplashScreenVisible) return;
                 _isSplashScreenVisible = true;
@@ -365,7 +442,12 @@ namespace NeeView
                 using var span = DebugSpan();
                 var resourceName = "Resources/SplashScreen.png";
                 var splashScreen = new SplashScreen(resourceName);
-                splashScreen.Show(true, true);
+#if DEBUG
+                var topmost = false;
+#else
+                var topmost = true;
+#endif
+                splashScreen.Show(true, topmost);
             }
         }
 
@@ -374,9 +456,22 @@ namespace NeeView
         /// </summary>
         private bool CanStart(bool isMultiBootEnabled)
         {
-            if (_multiBootService is null) return false;
+            if (_multiBootService is null)
+            {
+                return false;
+            }
 
-            return !_multiBootService.IsServerExists || (Option.IsNewWindow != null ? Option.IsNewWindow == SwitchOption.on : isMultiBootEnabled);
+            if (!_multiBootService.IsServerExists)
+            {
+                return true;
+            }
+
+            if (_multiBootService.IsServerBackground)
+            {
+                return false;
+            }
+
+            return Option.IsNewWindow != null ? Option.IsNewWindow == SwitchOption.on : isMultiBootEnabled;
         }
 
         /// <summary>
@@ -388,6 +483,8 @@ namespace NeeView
         {
             Trace.WriteLine("App.Exit:");
             Terminate(true);
+
+            _appProcess.StartProcessIfOrdered();
         }
 
         /// <summary>
@@ -396,6 +493,11 @@ namespace NeeView
         private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
             Trace.WriteLine($"App.SessionEnding: {e.ReasonSessionEnding}");
+
+            // Closing を成功させるために先にタスクトレイを無効化する
+            AppState.Current.Shutdown(runShutdown: false);
+
+            _appProcess.Cancel();
 
             (this.MainWindow as MainWindow)?.FinalizeMainWindow();
 
@@ -410,6 +512,10 @@ namespace NeeView
             if (_isTerminated) return;
             _isTerminated = true;
 
+            AppState.Current.Dispose();
+
+            AppRemoteCommandServer.Current.Dispose();
+
             TerminateUnhandledException();
 
             try
@@ -420,6 +526,7 @@ namespace NeeView
 
                 // 現在の本棚の場所を保存
                 BookshelfFolderList.Current.SaveLastFolderPath();
+                BookmarkFolderList.Current.SaveLastFolderPath();
 
                 // 各種Dispose
                 ApplicationDisposer.Current.Dispose();
@@ -428,7 +535,7 @@ namespace NeeView
                 {
                     // 設定保存
                     SaveDataSync.Current.DisposeWatcher();
-                    SaveDataSync.Current.SaveAll(false, false);
+                    SaveDataSync.Current.SaveAll(false);
                     SaveDataSync.Current.Dispose();
                     SaveData.Current.DisableSave();
 
@@ -510,6 +617,16 @@ namespace NeeView
             Shutdown();
         }
 
+
+        /// <summary>
+        /// 再起動
+        /// </summary>
+        /// <param name="args">コマンドライン引数</param>
+        public void Reboot(string[] args)
+        {
+            _appProcess.Order(args);
+            ShutdownWithoutSave();
+        }
 
         #region Develop
 

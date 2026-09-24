@@ -1,18 +1,21 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class PageListConfig : BindableBase, IHasPanelListItemStyle
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PageListConfig : ObservableObject, IHasPanelListItemStyle, IFolderTreeLayoutConfig
     {
-        private PanelListItemStyle _panelListItemStyle = PanelListItemStyle.Content;
-        private PageNameFormat _format = PageNameFormat.Smart;
-        private bool _showBookTitle = true;
-        private bool _focusMainView;
-        private bool _isGroupBy;
-        private bool _isVisibleItemsCount = true;
-        private bool _isVisibleSearchBox = true;
-
+        [DefaultEquality] private PanelListItemStyle _panelListItemStyle = PanelListItemStyle.Content;
+        [DefaultEquality] private PageNameFormat _format = PageNameFormat.Smart;
+        [DefaultEquality] private bool _showBookTitle = true;
+        [DefaultEquality] private bool _focusMainView;
+        [DefaultEquality] private bool _isGroupBy;
+        [DefaultEquality] private bool _isVisibleItemsCount = true;
+        [DefaultEquality] private bool _isVisibleSearchBox = true;
+        [DefaultEquality] private FolderTreeLayout _folderTreeLayout = FolderTreeLayout.Left;
+        [DefaultEquality] private bool _isFolderTreeVisible = false;
 
         /// <summary>
         /// ページリストのリスト項目表示形式
@@ -77,11 +80,51 @@ namespace NeeView
         /// <summary>
         /// 検索ボックスを表示
         /// </summary>
+        [PropertyMember]
         public bool IsVisibleSearchBox
         {
             get { return _isVisibleSearchBox; }
             set { SetProperty(ref _isVisibleSearchBox, value); }
         }
+
+        /// <summary>
+        /// フォルダーツリーレイアウト(上部or左部)
+        /// </summary>
+        [PropertyMember]
+        public FolderTreeLayout FolderTreeLayout
+        {
+            get { return _folderTreeLayout; }
+            set { SetProperty(ref _folderTreeLayout, value); }
+        }
+
+        /// <summary>
+        /// フォルダーツリーの表示
+        /// </summary>
+        [PropertyMember]
+        public bool IsFolderTreeVisible
+        {
+            get { return _isFolderTreeVisible; }
+            set { SetProperty(ref _isFolderTreeVisible, value); }
+        }
+
+
+        #region HiddenParameters
+
+        /// <summary>
+        /// フォルダーツリーエリアの幅
+        /// </summary>
+        [PropertyMapIgnore]
+        [DefaultEquality]
+        public double FolderTreeAreaWidth { get; set { field = AppMath.Round(value); } } = 128.0;
+
+        /// <summary>
+        /// フォルダーツリーエリアの高さ
+        /// </summary>
+        [PropertyMapIgnore]
+        [DefaultEquality]
+        public double FolderTreeAreaHeight { get; set { field = AppMath.Round(value); } } = 72.0;
+
+        #endregion
 
     }
 

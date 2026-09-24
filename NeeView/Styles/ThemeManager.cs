@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.Collection;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.Collection;
 using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using System;
@@ -11,7 +12,7 @@ using System.Windows.Media;
 
 namespace NeeView
 {
-    public class ThemeManager : BindableBase
+    public class ThemeManager : ObservableObject
     {
         static ThemeManager() => Current = new ThemeManager();
         public static ThemeManager Current { get; }
@@ -32,16 +33,16 @@ namespace NeeView
         {
             RefreshThemeColor();
 
-            Config.Current.Theme.AddPropertyChanged(nameof(ThemeConfig.ThemeType),
+            Config.Current.Theme.SubscribePropertyChanged(nameof(ThemeConfig.ThemeType),
                 (s, e) => RefreshThemeColor());
 
-            SystemVisualParameters.Current.AddPropertyChanged(nameof(SystemVisualParameters.IsHighContrast),
+            SystemVisualParameters.Current.SubscribePropertyChanged(nameof(SystemVisualParameters.IsHighContrast),
                 (s, e) => RefreshThemeColor());
 
-            SystemVisualParameters.Current.AddPropertyChanged(nameof(SystemVisualParameters.Theme),
+            SystemVisualParameters.Current.SubscribePropertyChanged(nameof(SystemVisualParameters.Theme),
                 (s, e) => RefreshThemeColor());
 
-            SystemVisualParameters.Current.AddPropertyChanged(nameof(SystemVisualParameters.AccentColor),
+            SystemVisualParameters.Current.SubscribePropertyChanged(nameof(SystemVisualParameters.AccentColor),
                 (s, e) => RefreshThemeColor());
         }
 
@@ -79,7 +80,7 @@ namespace NeeView
                 try
                 {
                     var directory = new DirectoryInfo(Config.Current.Theme.CustomThemeFolder);
-                    if (directory.Exists)
+                    if (FileIO.Exists(directory))
                     {
                         return directory.GetFiles("*.json").Select(e => new ThemeSource(ThemeType.Custom, e.Name)).ToList();
                     }
@@ -118,12 +119,20 @@ namespace NeeView
                 App.Current.Resources["Button.Accent.Background"] = new SolidColorBrush(themeProfile.GetColor("Control.Accent", 1.0));
                 App.Current.Resources["Button.Accent.Foreground"] = new SolidColorBrush(themeProfile.GetColor("Control.AccentText", 1.0));
                 App.Current.Resources["Button.Accent.Border"] = new SolidColorBrush(themeProfile.GetColor("Control.Accent", 1.0));
+
+                App.Current.Resources["Button.Danger.Background"] = new SolidColorBrush(themeProfile.GetColor("Control.Danger", 1.0));
+                App.Current.Resources["Button.Danger.Foreground"] = new SolidColorBrush(themeProfile.GetColor("Control.DangerText", 1.0));
+                App.Current.Resources["Button.Danger.Border"] = new SolidColorBrush(themeProfile.GetColor("Control.Danger", 1.0));
             }
             else
             {
                 App.Current.Resources["Button.Accent.Background"] = new SolidColorBrush(themeProfile.GetColor("Button.Background", 1.0));
                 App.Current.Resources["Button.Accent.Foreground"] = new SolidColorBrush(themeProfile.GetColor("Button.Foreground", 1.0));
                 App.Current.Resources["Button.Accent.Border"] = new SolidColorBrush(themeProfile.GetColor("Control.Accent", 1.0));
+
+                App.Current.Resources["Button.Danger.Background"] = new SolidColorBrush(themeProfile.GetColor("Button.Background", 1.0));
+                App.Current.Resources["Button.Danger.Foreground"] = new SolidColorBrush(themeProfile.GetColor("Button.Foreground", 1.0));
+                App.Current.Resources["Button.Danger.Border"] = new SolidColorBrush(themeProfile.GetColor("Control.Danger", 1.0));
             }
 
             ThemeProfile = themeProfile;
@@ -235,7 +244,7 @@ namespace NeeView
             }
             else
             {
-                var path = Path.IsPathRooted(themeProfile.BasedOn) ? themeProfile.BasedOn : Path.Combine(currentPath, themeProfile.BasedOn);
+                var path = Path.IsPathFullyQualified(themeProfile.BasedOn) ? themeProfile.BasedOn : Path.Combine(currentPath, themeProfile.BasedOn);
                 if (nests != null && nests.Contains(path)) throw new FormatException($"Circular reference: {path}");
                 nests = nests is null ? new List<string>() { path } : nests.Append(path);
                 var baseTheme = ValidateBasedOn(ThemeProfileTools.LoadFromFile(path), Path.GetDirectoryName(path), nests);
@@ -247,14 +256,14 @@ namespace NeeView
         {
             if (string.IsNullOrEmpty(Config.Current.Theme.CustomThemeFolder))
             {
-                new MessageDialog(TextResources.GetString("ThemeErrorDialog.FolderIsNotSet"), TextResources.GetString("Word.Error")).ShowDialog();
+                new MessageDialog(TextResources.GetString("Word.Error"), TextResources.GetString("ThemeErrorDialog.FolderIsNotSet")).ShowDialog();
                 return;
             }
 
             try
             {
                 var directory = new DirectoryInfo(Config.Current.Theme.CustomThemeFolder);
-                if (!directory.Exists)
+                if (!FileIO.Exists(directory))
                 {
                     directory.Create();
                     ThemeProfileTools.SaveFromContent(_customThemeTemplateContentPath, Path.Combine(directory.FullName, "Sample.json"));
@@ -263,7 +272,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog(ex.Message, TextResources.GetString("Word.Error")).ShowDialog();
+                new MessageDialog(TextResources.GetString("Word.Error"), ex.Message).ShowDialog();
             }
         }
 

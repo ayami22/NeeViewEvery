@@ -1,4 +1,3 @@
-using NeeView.Drawing;
 using VersOne.Epub;
 using System;
 using System.Collections.Generic;
@@ -11,14 +10,9 @@ using System.Threading.Tasks;
 
 namespace NeeView
 {
-    /// <summary>
-    /// Lazy-loading, memory-efficient EPUB archive.
-    /// Handles comic EPUBs (image-based) and ZIP fallback.
-    /// Streams individual images on demand to avoid memory spikes.
-    /// </summary>
-    public class EpubArchive : Archive, IDisposable
+    public class EpubArchive : Archive
     {
-        private EpubBookRef? _bookRef;
+        private volatile EpubBookRef? _bookRef;
         private readonly SemaphoreSlim _bookLock = new(1, 1);
         private readonly SemaphoreSlim _zipLock = new(1, 1);
         private HashSet<string>? _zipEntries;
@@ -31,10 +25,7 @@ namespace NeeView
         public override string ToString() => "Epub";
         public override bool IsSupported() => true;
 
-        // ============================================================
-        // Entry enumeration
-        // ============================================================
-        protected override async ValueTask<List<ArchiveEntry>> GetEntriesInnerAsync(bool decrypt, CancellationToken token)
+        protected override async Task<List<ArchiveEntry>> GetEntriesInnerAsync(bool decrypt, CancellationToken token)
         {
             try
             {
@@ -51,17 +42,13 @@ namespace NeeView
             }
         }
 
-        // ============================================================
-        // EPUB (lazy-loaded)
-        // ============================================================
-        private async ValueTask<List<ArchiveEntry>> GetEntriesByEpubAsync(CancellationToken token)
+        private async Task<List<ArchiveEntry>> GetEntriesByEpubAsync(CancellationToken token)
         {
             var bookRef = await LoadBookRefAsync(token);
 
-            // 取图片列表，不管是漫画型还是文本型
             var images = bookRef.Content?.Images?.Local;
             if (images == null || images.Count == 0)
-                return new List<ArchiveEntry>(); // 没有图片，返回空列表
+                return new List<ArchiveEntry>();
 
             var list = new List<ArchiveEntry>();
             int id = 0;
@@ -75,7 +62,7 @@ namespace NeeView
                     IsValid = true,
                     Id = id++,
                     RawEntryName = img.Key,
-                    Length = 0, // 流式加载
+                    Length = 0,
                     CreationTime = CreationTime,
                     LastWriteTime = LastWriteTime
                 });
@@ -83,7 +70,6 @@ namespace NeeView
 
             return list;
         }
-
 
         private async Task<EpubBookRef> LoadBookRefAsync(CancellationToken token)
         {
@@ -95,8 +81,17 @@ namespace NeeView
             {
                 if (_bookRef == null)
                 {
-                    var fs = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    _bookRef = await EpubReader.OpenBookAsync(fs); // lazy load
+                    FileStream? fs = null;
+                    try
+                    {
+                        fs = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        _bookRef = await EpubReader.OpenBookAsync(fs);
+                    }
+                    catch
+                    {
+                        fs?.Dispose();
+                        throw;
+                    }
                 }
                 return _bookRef;
             }
@@ -106,17 +101,7 @@ namespace NeeView
             }
         }
 
-        private static bool IsComicEpub(EpubBookRef bookRef)
-        {
-            int imageCount = bookRef.Content?.Images?.Local?.Count ?? 0;
-            int htmlCount = bookRef.Content?.Html?.Local?.Count ?? 0;
-            return imageCount >= 5 && imageCount > htmlCount * 2;
-        }
-
-        // ============================================================
-        // ZIP fallback
-        // ============================================================
-        private async ValueTask<List<ArchiveEntry>> GetEntriesByZipAsync(CancellationToken token)
+        private async Task<List<ArchiveEntry>> GetEntriesByZipAsync(CancellationToken token)
         {
             await _zipLock.WaitAsync(token);
             try
@@ -134,7 +119,7 @@ namespace NeeView
 
                 using var zip = ZipFile.OpenRead(Path);
                 _zipEntries = new HashSet<string>(zip.Entries
-                    .Where(e => IsImageFile(e.FullName))
+                    .Where(e => IsImageFile(e.FullName) && !HasPathTraversal(e.FullName))
                     .Select(e => e.FullName));
 
                 int id = 0;
@@ -160,12 +145,8 @@ namespace NeeView
             }
         }
 
-        // ============================================================
-        // Open image stream
-        // ============================================================
-        protected override async ValueTask<Stream> OpenStreamInnerAsync(ArchiveEntry entry, bool decrypt, CancellationToken token)
+        protected override async Task<Stream> OpenStreamInnerAsync(ArchiveEntry entry, bool decrypt, CancellationToken token)
         {
-            // ZIP entry
             if (_zipEntries != null && _zipEntries.Contains(entry.RawEntryName))
             {
                 await _zipLock.WaitAsync(token);
@@ -176,10 +157,18 @@ namespace NeeView
                         ?? throw new FileNotFoundException(entry.RawEntryName);
 
                     var ms = new MemoryStream();
-                    using var s = zipEntry.Open();
-                    await s.CopyToAsync(ms, token);
-                    ms.Position = 0;
-                    return ms;
+                    try
+                    {
+                        using var s = zipEntry.Open();
+                        await s.CopyToAsync(ms, token);
+                        ms.Position = 0;
+                        return ms;
+                    }
+                    catch
+                    {
+                        ms.Dispose();
+                        throw;
+                    }
                 }
                 finally
                 {
@@ -187,7 +176,6 @@ namespace NeeView
                 }
             }
 
-            // EPUB lazy stream
             var bookRef = await LoadBookRefAsync(token);
             var fileRef = bookRef.Content?.Images?.Local?
                 .FirstOrDefault(f => string.Equals(f.Key, entry.RawEntryName, StringComparison.OrdinalIgnoreCase));
@@ -195,7 +183,6 @@ namespace NeeView
             if (fileRef == null)
                 throw new FileNotFoundException(entry.RawEntryName);
 
-            // Stream content on demand without allocating full byte[]
             return await fileRef.GetContentStreamAsync();
         }
 
@@ -208,14 +195,16 @@ namespace NeeView
                 || name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
         }
 
-        protected override ValueTask ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
+        private static bool HasPathTraversal(string path)
+        {
+            return path.Split('/', '\\').Any(seg => seg == "..");
+        }
+
+        protected override Task ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
         {
             throw new NotSupportedException("Use stream extraction for EPUB images.");
         }
 
-        // ============================================================
-        // Proper disposal to close underlying file streams
-        // ============================================================
         protected override void Dispose(bool disposing)
         {
             if (disposing)

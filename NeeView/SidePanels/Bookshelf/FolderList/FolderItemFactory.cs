@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace NeeView
@@ -33,8 +34,28 @@ namespace NeeView
                 Name = ".",
                 TargetPath = _place with { Path = LoosePath.Combine(_place.Path, ".") },
                 DisplayName = TextResources.GetString("Notice.NoFiles"),
-                Attributes = FolderItemAttribute.Empty,
+                Attributes = FolderItemAttribute.System | FolderItemAttribute.Empty,
             };
+        }
+
+        public FolderItem CreateFolderItemParent(QueryPath path)
+        {
+            var parent = path.GetParent();
+
+            var item = new ConstFolderItem(new ResourceThumbnail("ic_folder_up", MainWindow.Current), false)
+            {
+                Type = FolderItemType.ParentDirectory,
+                Place = _place,
+                Name = "..",
+                TargetPath = parent,
+                CreationTime = default,
+                LastWriteTime = default,
+                Length = -1,
+                Attributes = FolderItemAttribute.Directory | FolderItemAttribute.System | FolderItemAttribute.Parent,
+                IsReady = true
+            };
+
+            return item;
         }
 
 
@@ -64,13 +85,13 @@ namespace NeeView
         public FolderItem? CreateFolderItem(string path)
         {
             var directory = new DirectoryInfo(path);
-            if (directory.Exists)
+            if (FileIO.Exists(directory))
             {
                 return CreateFolderItem(directory);
             }
 
             var file = new FileInfo(path);
-            if (file.Exists)
+            if (FileIO.Exists(file))
             {
                 return CreateFolderItem(file);
             }
@@ -81,7 +102,7 @@ namespace NeeView
 
         public FolderItem? CreateFolderItem(FileSystemInfo? e)
         {
-            if (e == null || !e.Exists) return null;
+            if (e == null || !FileIO.Exists(e)) return null;
 
             if ((e.Attributes & FileAttributes.Directory) != 0)
             {
@@ -109,6 +130,7 @@ namespace NeeView
                 Name = e.Name,
                 TargetPath = new QueryPath(e.Name),
                 DisplayName = string.Format(CultureInfo.InvariantCulture, "{0} ({1})", e.DriveType.ToDisplayString(), e.Name.TrimEnd('\\')),
+                Length = -1,
                 Attributes = FolderItemAttribute.Directory | FolderItemAttribute.Drive,
                 IsReady = DriveReadyMap.IsDriveReady(e.Name),
             };
@@ -133,7 +155,7 @@ namespace NeeView
         /// </summary>
         public FolderItem? CreateFolderItem(DirectoryInfo? e)
         {
-            if (e == null || !e.Exists) return null;
+            if (e == null || !FileIO.Exists(e)) return null;
 
             var item = new FileFolderItem(_isOverlayEnabled)
             {
@@ -159,7 +181,7 @@ namespace NeeView
 
         public FolderItem? CreateFolderItem(FileInfo? e)
         {
-            if (e == null || !e.Exists) return null;
+            if (e == null || !FileIO.Exists(e)) return null;
 
             if (FileShortcut.IsShortcut(e.FullName))
             {
@@ -267,20 +289,27 @@ namespace NeeView
     public static class DriveReadyMap
     {
         private static readonly Dictionary<string, bool> _driveReadyMap = new();
+        private static readonly Lock _lock = new();
 
         public static bool IsDriveReady(string driveName)
         {
-            if (_driveReadyMap.TryGetValue(driveName, out bool isReady))
+            lock (_lock)
             {
-                return isReady;
-            }
+                if (_driveReadyMap.TryGetValue(driveName, out bool isReady))
+                {
+                    return isReady;
+                }
 
-            return true;
+                return true;
+            }
         }
 
         public static void SetDriveReady(string driveName, bool isReady)
         {
-            _driveReadyMap[driveName] = isReady;
+            lock (_lock)
+            {
+                _driveReadyMap[driveName] = isReady;
+            }
         }
     }
 }

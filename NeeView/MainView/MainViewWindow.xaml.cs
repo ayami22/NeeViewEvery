@@ -1,5 +1,5 @@
-﻿using NeeLaboratory.Generators;
-using NeeView.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.PageFrames;
 using NeeView.Windows;
 using System;
@@ -16,8 +16,8 @@ namespace NeeView
     /// <summary>
     /// MainViewWindow.xaml の相互作用ロジック
     /// </summary>
-    [NotifyPropertyChanged]
-    public partial class MainViewWindow : Window, INotifyPropertyChanged, IDpiScaleProvider, IHasWindowController, INotifyMouseHorizontalWheelChanged, IMainViewWindow, IWindowProcedure
+    [INotifyPropertyChanged]
+    public partial class MainViewWindow : Window, IDpiScaleProvider, IHasWindowController, IMainViewWindow, IWindowProcedure
     {
         private readonly DpiScaleProvider _dpiProvider = new();
         private readonly WindowStateManager _windowStateManager;
@@ -25,9 +25,9 @@ namespace NeeView
         private readonly WindowProcedure _windowProcedure;
         private readonly WindowController _windowController;
         private RoutedCommandBinding? _routedCommandBinding;
-        private readonly WeakBindableBase<MainViewConfig> _mainViewConfig;
-        private Locker.Key? _referenceSizeLockLey;
+        private Locker.Key? _referenceSizeLocKey;
         private readonly MouseActivate _mouseActivate;
+        private readonly DisposableCollection _disposables = new();
 
         public MainViewWindow()
         {
@@ -46,22 +46,23 @@ namespace NeeView
             _windowController = new MainViewWindowController(this, _windowStateManager);
 
             _routedCommandBinding = new RoutedCommandBinding(this, RoutedCommandTable.Current);
+            _disposables.Add(_routedCommandBinding);
 
-            _mainViewConfig = new WeakBindableBase<MainViewConfig>(Config.Current.MainView);
-            _mainViewConfig.AddPropertyChanged(nameof(MainViewConfig.IsHideTitleBar), (s, e) =>
+            _disposables.Add(Config.Current.MainView.SubscribePropertyChanged(nameof(MainViewConfig.IsHideTitleBar), (s, e) =>
             {
-                RaisePropertyChanged(nameof(IsAutoHide));
+                OnPropertyChanged(nameof(IsAutoHide));
                 UpdateCaptionBar();
-            });
+            }));
 
-            _mainViewConfig.AddPropertyChanged(nameof(MainViewConfig.IsTopmost), (s, e) =>
+            _disposables.Add(Config.Current.MainView.SubscribePropertyChanged(nameof(MainViewConfig.IsTopmost), (s, e) =>
             {
-                RaisePropertyChanged(nameof(IsTopmost));
-            });
+                OnPropertyChanged(nameof(IsTopmost));
+            }));
 
             MenuAutoHideDescription = new MainViewMenuAutoHideDescription(this.CaptionBar);
 
-            _referenceSizeLockLey = PageFrameProfile.ReferenceSizeLocker.Lock();
+            _referenceSizeLocKey = PageFrameProfile.ReferenceSizeLocker.Lock();
+            _disposables.Add(_referenceSizeLocKey);
 
             this.SourceInitialized += MainViewWindow_SourceInitialized;
             this.Loaded += MainViewWindow_Loaded;
@@ -76,16 +77,15 @@ namespace NeeView
 
             UpdateCaptionBar();
 
-            var mouseHorizontalWheel = new MouseHorizontalWheelService(this);
-            mouseHorizontalWheel.MouseHorizontalWheelChanged += (s, e) => MouseHorizontalWheelChanged?.Invoke(s, e);
+            MouseHorizontalWheelService.SubscribeHorizontalWheelEvent(this);
 
             _mouseActivate = new MouseActivate(this);
+            _disposables.Add(_mouseActivate);
+
+            _disposables.Add(AppState.Current.SubscribePropertyChanged(nameof(AppState.IsHideWindow),
+                (s, e) => AppStateTools.FlushWindowState(this)));
         }
 
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        public event MouseWheelEventHandler? MouseHorizontalWheelChanged;
 
         public WindowProcedure WindowProcedure => _windowProcedure;
 
@@ -136,13 +136,18 @@ namespace NeeView
             var placement = Config.Current.MainView.WindowPlacement;
             if (placement.IsValid() && placement.WindowState == WindowState.Minimized)
             {
-                placement = placement.WithState(WindowState.Normal);
+                placement = placement.WithState(WindowStateEx.Normal);
             }
 
+            RestoreWindowResumeState(Config.Current.MainView.LastState);
             RestoreWindowPlacement(placement);
 
-            _referenceSizeLockLey?.Dispose();
-            _referenceSizeLockLey = null;
+            if (_referenceSizeLocKey is not null)
+            {
+                _disposables.Remove(_referenceSizeLocKey);
+                _referenceSizeLocKey.Dispose();
+                _referenceSizeLocKey = null;
+            }
         }
 
         private void MainViewWindow_Loaded(object? sender, RoutedEventArgs e)
@@ -181,7 +186,7 @@ namespace NeeView
         private void WindowStateManager_StateChanged(object? sender, EventArgs e)
         {
             UpdateCaptionBar();
-            RaisePropertyChanged(nameof(IsFullScreen));
+            OnPropertyChanged(nameof(IsFullScreen));
         }
 
         private void MainViewWindow_Closing(object? sender, CancelEventArgs e)
@@ -191,23 +196,21 @@ namespace NeeView
             {
                 SystemCommands.MinimizeWindow(this);
                 e.Cancel = true;
+
+                AppState.Current.ActivateMainWindow();
             }
         }
 
         private void MainViewWindow_Closed(object? sender, EventArgs e)
         {
-            _mouseActivate.Dispose();
+            _disposables.Dispose();
 
-            _routedCommandBinding?.Dispose();
-            _routedCommandBinding = null;
-
-            _referenceSizeLockLey?.Dispose();
-            _referenceSizeLockLey = null;
+            AppState.Current.ActivateMainWindow();
         }
 
         private void UpdateCaptionBar()
         {
-            if (Config.Current.MainView.IsHideTitleBar || _windowStateManager.IsFullScreen)
+            if (Config.Current.MainView.IsHideTitleBar || _windowStateManager.CurrentState.IsExtend)
             {
                 this.CanHideMenu = true;
                 Grid.SetRow(this.CaptionBar, 1);
@@ -224,6 +227,16 @@ namespace NeeView
             return _dpiProvider.DpiScale;
         }
 
+        public WindowStateEx StoreWindowResumeState()
+        {
+            return _windowStateManager.CurrentState.IsExtend ? _windowStateManager.ResumeState : WindowStateEx.Normal;
+        }
+
+        public void RestoreWindowResumeState(WindowStateEx state)
+        {
+            _windowStateManager.ResumeState = state;
+        }
+
         public WindowPlacement StoreWindowPlacement()
         {
             return _windowStateManager.StoreWindowPlacement(withAeroSnap: true);
@@ -233,8 +246,6 @@ namespace NeeView
         {
             _windowStateManager.RestoreWindowPlacement(placement);
         }
-
-
 
         private void StretchWindowCommand_Execute(object sender, ExecutedRoutedEventArgs e)
         {

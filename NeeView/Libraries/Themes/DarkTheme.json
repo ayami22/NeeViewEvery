@@ -16,6 +16,8 @@
     "Control.GrayText": "#FF909090",
     "Control.Accent": "#FF1188DD",
     "Control.AccentText": "#FFFFFFFF",
+    "Control.Danger": "#FFE81123",
+    "Control.DangerText": "#FFFFFFFF",
     "Control.Focus": "Control.Accent",
     "Control.MouseOver.Background": "#FF404040",
 
@@ -112,6 +114,8 @@
     "SelectedMark.Foreground": "#FFFFA500",
     "CheckIcon.Foreground": "#FF90EE90",
     "BookmarkIcon.Foreground": "#FFFFA500",
-    "PlaylistItemIcon.Foreground": "#FFFFA500"
+    "PlaylistItemIcon.Foreground": "#FFFFA500",
+    
+    "Tag.Background": "#FFA0A0A0"
   }
 }

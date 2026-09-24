@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeView.Effects;
 using NeeView.Properties;
 using System;
@@ -10,13 +10,13 @@ namespace NeeView
     /// <summary>
     /// ImageEffect : Panel
     /// </summary>
-    public class ImageEffectPanel : BindableBase, IPanel
+    public class ImageEffectPanel : ObservableObject, IPanel
     {
         private readonly Lazy<FrameworkElement> _view;
 
-        public ImageEffectPanel(ImageEffect model)
+        public ImageEffectPanel()
         {
-            _view = new(() => new ImageEffectView(model));
+            _view = new(() => new ImageEffectView());
 
             Icon = App.Current.MainWindow.Resources["pic_toy_24px"] as ImageSource
                 ?? throw new InvalidOperationException("Cannot found resource");

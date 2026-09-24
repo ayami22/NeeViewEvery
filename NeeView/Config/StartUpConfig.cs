@@ -1,24 +1,28 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class StartUpConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class StartUpConfig : ObservableObject
     {
-        private string? _lastBookPath;
-        private string? _lastFolderPath;
-        private BookMemento? _lastBook;
-        private BookshelfFolderMemento? _lastFolder;
-        private bool _isSplashScreenEnabled = true;
-        private bool _isMultiBootEnabled;
-        private bool _isRestoreWindowPlacement = true;
-        private bool _isRestoreSecondWindowPlacement = true;
-        private bool _isRestoreFullScreen;
-        private bool _isOpenLastBook;
-        private bool _isOpenLastFolder;
-        private bool _isAutoPlaySlideShow;
+        [DefaultEquality] private string? _lastBookPath;
+        [DefaultEquality] private string? _lastFolderPath;
+        [DefaultEquality] private BookMemento? _lastBook;
+        [DefaultEquality] private BookshelfFolderMemento? _lastFolder;
+        [DefaultEquality] private BookshelfFolderMemento? _lastBookmarkFolder;
+        [DefaultEquality] private bool _isSplashScreenEnabled = true;
+        [DefaultEquality] private bool _isMultiBootEnabled;
+        [DefaultEquality] private bool _isRestoreWindowPlacement = true;
+        [DefaultEquality] private bool _isRestoreSecondWindowPlacement = true;
+        [DefaultEquality] private bool _isRestoreFullScreen;
+        [DefaultEquality] private bool _isOpenLastBook;
+        [DefaultEquality] private bool _isOpenLastFolder;
+        [DefaultEquality] private bool _isOpenLastBookmarkFolder;
+        [DefaultEquality] private bool _isAutoPlaySlideShow;
 
 
         // スプラッシュスクリーン
@@ -77,6 +81,14 @@ namespace NeeView
             set { SetProperty(ref _isOpenLastFolder, value); }
         }
 
+        // 前回開いていたブックマークフォルダーを復元
+        [PropertyMember]
+        public bool IsOpenLastBookmarkFolder
+        {
+            get { return _isOpenLastBookmarkFolder; }
+            set { SetProperty(ref _isOpenLastBookmarkFolder, value); }
+        }
+
         /// <summary>
         /// 起動時にスライドショーを開始する
         /// </summary>
@@ -89,6 +101,40 @@ namespace NeeView
 
 
         #region HiddenParameters
+
+        [PropertyMapIgnore]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public BookMemento? LastBook
+        {
+            get { return _lastBook; }
+            set { SetProperty(ref _lastBook, value); }
+        }
+
+        [PropertyMapIgnore]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BookMementoSlim? LastBookV2
+        {
+            get { return BookMementoSlim.Create(LastBook); }
+            set { LastBook = value?.ToBookMemento(); }
+        }
+
+        [PropertyMapIgnore]
+        public BookshelfFolderMemento? LastFolder
+        {
+            get { return _lastFolder; }
+            set { SetProperty(ref _lastFolder, value); }
+        }
+
+        [PropertyMapIgnore]
+        public BookshelfFolderMemento? LastBookmarkFolder
+        {
+            get { return _lastBookmarkFolder; }
+            set { SetProperty(ref _lastBookmarkFolder, value); }
+        }
+
+        #endregion HiddenParameters
+
+        #region Obsolete
 
         [Obsolete, PropertyMapIgnore]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -106,20 +152,6 @@ namespace NeeView
             set { SetProperty(ref _lastFolderPath, value); }
         }
 
-        [PropertyMapIgnore]
-        public BookMemento? LastBook
-        {
-            get { return _lastBook; }
-            set { SetProperty(ref _lastBook, value); }
-        }
-
-        [PropertyMapIgnore]
-        public BookshelfFolderMemento? LastFolder
-        {
-            get { return _lastFolder; }
-            set { SetProperty(ref _lastFolder, value); }
-        }
-
-        #endregion HiddenParameters
+        #endregion Obsolete
     }
 }

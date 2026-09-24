@@ -1,8 +1,8 @@
-﻿using NeeLaboratory.Generators;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.Generators;
 using NeeLaboratory.IO.Search;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Threading;
@@ -12,8 +12,7 @@ using System.Windows.Media;
 
 namespace NeeView
 {
-    [NotifyPropertyChanged]
-    public partial class Page : IDisposable, INotifyPropertyChanged, IPageContentLoader, IPageThumbnailLoader, IHasPage, IRenameable, ISearchItem, IPendingItem
+    public partial class Page : ObservableObject, IDisposable, IPageContentLoader, IPageThumbnailLoader, IHasPage, IRenameable, ISearchItem, IPendingItem, IPageNameSource
     {
         private int _index;
         private readonly ArchiveEntryNode _entryNode;
@@ -43,14 +42,10 @@ namespace NeeView
 
 
         [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        [Subscribable]
         public event EventHandler? ContentChanged;
 
         [Subscribable]
         public event EventHandler? SizeChanged;
-
 
 
         public bool IsLoaded => _content.IsLoaded;
@@ -214,7 +209,7 @@ namespace NeeView
         /// <summary>
         /// サムネイル読み込み
         /// </summary>
-        public async ValueTask LoadThumbnailAsync(CancellationToken token)
+        public async Task LoadThumbnailAsync(CancellationToken token)
         {
             if (_disposedValue) return;
 
@@ -257,8 +252,8 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(Content));
-            RaisePropertyChanged(nameof(Color));
+            OnPropertyChanged(nameof(Content));
+            OnPropertyChanged(nameof(Color));
             ContentChanged?.Invoke(this, EventArgs.Empty);
         }
 
@@ -266,12 +261,12 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(Size));
+            OnPropertyChanged(nameof(Size));
             SizeChanged?.Invoke(this, EventArgs.Empty);
         }
 
         // TODO: これをPageのメソッドとして公開するのは？
-        public async ValueTask LoadContentAsync(CancellationToken token)
+        public async Task LoadContentAsync(CancellationToken token)
         {
             if (_disposedValue) return;
 
@@ -323,7 +318,7 @@ namespace NeeView
         {
             return format switch
             {
-                PageNameFormat.Smart => GetSmartlDisplayString(),
+                PageNameFormat.Smart => GetSmartDisplayString(),
                 PageNameFormat.NameOnly => EntryLastName,
                 PageNameFormat.PageNumber => (Index + 1).ToString(),
                 _ => EntryName,
@@ -350,7 +345,7 @@ namespace NeeView
         }
 
         // ページ名：プレフィックスを除いたフルパス
-        public string GetSmartlDisplayString()
+        public string GetSmartDisplayString()
         {
             return EntrySmartName.Replace("\\", " > ", StringComparison.Ordinal);
         }
@@ -396,7 +391,7 @@ namespace NeeView
         /// <summary>
         /// delete
         /// </summary>
-        public async ValueTask<DeleteResult> DeleteAsync()
+        public async Task<DeleteResult> DeleteAsync()
         {
             return await ArchiveEntry.DeleteAsync();
         }
@@ -411,7 +406,7 @@ namespace NeeView
             return ArchiveEntry.CanRename();
         }
 
-        public async ValueTask<bool> RenameAsync(string name)
+        public async Task<bool> RenameAsync(string name)
         {
             if (_disposedValue) return false;
 
@@ -433,12 +428,12 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(EntryName));
-            RaisePropertyChanged(nameof(EntryLastName));
-            RaisePropertyChanged(nameof(EntrySmartName));
-            RaisePropertyChanged(nameof(EntryFullName));
-            RaisePropertyChanged(nameof(TargetPath));
-            RaisePropertyChanged(nameof(Detail));
+            OnPropertyChanged(nameof(EntryName));
+            OnPropertyChanged(nameof(EntryLastName));
+            OnPropertyChanged(nameof(EntrySmartName));
+            OnPropertyChanged(nameof(EntryFullName));
+            OnPropertyChanged(nameof(TargetPath));
+            OnPropertyChanged(nameof(Detail));
         }
 
         public string GetMetaValue(string key, CancellationToken token)
@@ -455,14 +450,14 @@ namespace NeeView
         {
             Interlocked.Increment(ref _pendingCount);
             ArchiveEntry.Archive.StartWatch();
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         public void DecrementPendingCount()
         {
             Interlocked.Decrement(ref _pendingCount);
             ArchiveEntry.Archive.StopWatch();
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         #endregion

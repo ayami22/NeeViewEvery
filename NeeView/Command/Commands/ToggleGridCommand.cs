@@ -1,6 +1,4 @@
 ﻿using NeeView.Properties;
-using System;
-using System.Globalization;
 using System.Windows.Data;
 
 
@@ -11,29 +9,26 @@ namespace NeeView
         public ToggleGridCommand()
         {
             this.Group = TextResources.GetString("CommandGroup.Effect");
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(ImageGridConfig.IsEnabled)) { Mode = BindingMode.OneWay, Source = Config.Current.ImageGrid };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return Config.Current.ImageGrid.IsEnabled ? TextResources.GetString("ToggleGridCommand.Off") : TextResources.GetString("ToggleGridCommand.On");
+            var state = CommandElementTools.GetState(e, Config.Current.ImageGrid.IsEnabled);
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
-            {
-                Config.Current.ImageGrid.IsEnabled = Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                Config.Current.ImageGrid.IsEnabled = !Config.Current.ImageGrid.IsEnabled;
-            }
+            var state = CommandElementTools.GetState(e, Config.Current.ImageGrid.IsEnabled);
+            Config.Current.ImageGrid.IsEnabled = state;
         }
     }
 }

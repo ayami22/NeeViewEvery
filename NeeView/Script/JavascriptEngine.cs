@@ -25,6 +25,8 @@ namespace NeeView
 
             var options = new Jint.Options()
                 .DebugMode(true)
+                .SetTypeConverter(e => new JintCustomTypeConverter(e))
+                .AddObjectConverter(new JintCustomObjectConverter())
                 .AllowClr(typeof(System.Diagnostics.Process).Assembly);
 
             if (Config.Current.Script.IsSQLiteEnabled)
@@ -188,7 +190,7 @@ namespace NeeView
 
         private string GetFullPath(string path)
         {
-            if (ScriptDirectory != null && !Path.IsPathRooted(path))
+            if (ScriptDirectory != null && !Path.IsPathFullyQualified(path))
             {
                 path = Path.Combine(ScriptDirectory, path);
             }

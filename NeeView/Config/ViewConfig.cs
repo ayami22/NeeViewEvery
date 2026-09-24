@@ -1,40 +1,45 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class ViewConfig : BindableBaseFull
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ViewConfig : ObservableObject
     {
-        private PageStretchMode _stretchMode = PageStretchMode.Uniform;
-        private PageStretchMode _validStretchMode = PageStretchMode.Uniform;
-        private bool _allowStretchScaleUp = true;
-        private bool _allowStretchScaleDown = true;
-        private bool _allowFileContentAutoRotate;
-        private bool _isLimitMove = true;
-        private bool _isMoveLockStart = true;
-        private DragControlCenter _rotateCenter;
-        private DragControlCenter _scaleCenter;
-        private DragControlCenter _flipCenter;
-        private bool _isScaleStretchTracking;
-        private bool _isKeepScale;
-        private bool _isKeepAngle;
-        private bool _isKeepFlip;
-        private ViewHorizontalOrigin _viewHorizontalOrigin = ViewHorizontalOrigin.CenterOrDirectionDependent;
-        private ViewVerticalOrigin _viewVerticalOrigin = ViewVerticalOrigin.CenterOrDirectionDependent;
-        private double _angleFrequency = 0;
-        private bool _isBaseScaleEnabled = true;
-        private bool _isRotateStretchEnabled = true;
-        private double _mainViewMargin;
-        private bool _isKeepScaleBooks;
-        private bool _isKeepAngleBooks;
-        private bool _isKeepFlipBooks;
-        private bool _isKeepPageTransform;
-        private double _scrollDuration = 0.2;
-        private double _pageMoveDuration = 0.0;
+        [DefaultEquality] private PageStretchMode _stretchMode = PageStretchMode.Uniform;
+        [DefaultEquality] private PageStretchMode _validStretchMode = PageStretchMode.Uniform;
+        [DefaultEquality] private bool _allowStretchScaleUp = true;
+        [DefaultEquality] private bool _allowStretchScaleDown = true;
+        [DefaultEquality] private bool _allowFileContentAutoRotate;
+        [DefaultEquality] private MovementConstraint _movementConstraint = MovementConstraint.LockUntilResized;
+        [DefaultEquality] private DragControlCenter _rotateCenter;
+        [DefaultEquality] private DragControlCenter _scaleCenter;
+        [DefaultEquality] private DragControlCenter _flipCenter;
+        [DefaultEquality] private bool _isScaleStretchTracking;
+        [DefaultEquality] private bool _isKeepScale;
+        [DefaultEquality] private bool _isKeepAngle;
+        [DefaultEquality] private bool _isKeepFlip;
+        [DefaultEquality] private ViewHorizontalOrigin _viewHorizontalOrigin = ViewHorizontalOrigin.CenterOrDirectionDependent;
+        [DefaultEquality] private ViewVerticalOrigin _viewVerticalOrigin = ViewVerticalOrigin.CenterOrDirectionDependent;
+        [DefaultEquality] private double _viewOriginCenterRatio = 1.0;
+        [DefaultEquality] private double _angleFrequency = 0;
+        [DefaultEquality] private bool _isBaseScaleEnabled = true;
+        [DefaultEquality] private bool _isRotateStretchEnabled = true;
+        [DefaultEquality] private double _mainViewMargin;
+        [DefaultEquality] private bool _isKeepScaleBooks;
+        [DefaultEquality] private bool _isKeepAngleBooks;
+        [DefaultEquality] private bool _isKeepFlipBooks;
+        [DefaultEquality] private bool _isKeepPageTransform;
+        [DefaultEquality] private double _scrollDuration = 0.2;
+        [DefaultEquality] private PageMoveType _pageMoveType;
+        [DefaultEquality] private double _pageMoveDuration = 0.0;
+        [DefaultEquality] private AutoRotatePolicy _autoRotatePolicy = AutoRotatePolicy.FitToViewArea;
+
+        [IgnoreEquality]
         private BookSettingConfig? _bookSetting;
-        private AutoRotatePolicy _autoRotatePolicy = AutoRotatePolicy.FitToViewArea;
 
 
         // 回転の中心
@@ -133,28 +138,28 @@ namespace NeeView
             set { SetProperty(ref _viewVerticalOrigin, value); }
         }
 
+        // 開始位置を中央とみなすサイズの割合
+        [PropertyRange(1.0, 2.0, TickFrequency = 0.1, IsEditable = true)]
+        public double ViewOriginCenterRatio
+        {
+            get { return _viewOriginCenterRatio; }
+            set { SetProperty(ref _viewOriginCenterRatio, AppMath.Round(value)); }
+        }
+
         // 回転スナップ。0で無効
         [PropertyMember]
         public double AngleFrequency
         {
             get { return _angleFrequency; }
-            set { SetProperty(ref _angleFrequency, value); }
+            set { SetProperty(ref _angleFrequency, AppMath.Round(value)); }
         }
 
-        // ウィンドウ枠内の移動に制限する
+        // 移動制限モード
         [PropertyMember]
-        public bool IsLimitMove
+        public MovementConstraint MovementConstraint
         {
-            get { return _isLimitMove; }
-            set { SetProperty(ref _isLimitMove, value); }
-        }
-
-        // 移動ロック状態で開始する
-        [PropertyMember]
-        public bool IsMoveLockStart
-        {
-            get { return _isMoveLockStart; }
-            set { SetProperty(ref _isMoveLockStart, value); }
+            get { return _movementConstraint; }
+            set { SetProperty(ref _movementConstraint, value); }
         }
 
         // スケールモード
@@ -214,7 +219,7 @@ namespace NeeView
         public double MainViewMargin
         {
             get { return _mainViewMargin; }
-            set { SetProperty(ref _mainViewMargin, value); }
+            set { SetProperty(ref _mainViewMargin, AppMath.Round(value)); }
         }
 
         // ページトランスフォームの維持
@@ -225,13 +230,20 @@ namespace NeeView
             set { SetProperty(ref _isKeepPageTransform, value); }
         }
 
-
         // スクロール時間 (秒)
         [PropertyRange(0.0, 1.0, TickFrequency = 0.1, IsEditable = true, HasDecimalPoint = true)]
         public double ScrollDuration
         {
             get { return _scrollDuration; }
-            set { SetProperty(ref _scrollDuration, value); }
+            set { SetProperty(ref _scrollDuration, AppMath.Round(value)); }
+        }
+
+        // ページ移動タイプ
+        [PropertyMember]
+        public PageMoveType PageMoveType
+        {
+            get { return _pageMoveType; }
+            set { SetProperty(ref _pageMoveType, value); }
         }
 
         // ページ変更時間(秒)
@@ -239,7 +251,7 @@ namespace NeeView
         public double PageMoveDuration
         {
             get { return _pageMoveDuration; }
-            set { SetProperty(ref _pageMoveDuration, value); }
+            set { SetProperty(ref _pageMoveDuration, AppMath.Round(Math.Max(value, 0.0))); }
         }
 
         // 自動回転方針
@@ -330,6 +342,7 @@ namespace NeeView
         [PropertyMember]
         [Obsolete("no used"), Alternative($"nv.Config.BookSetting.AutoRotate", 40, ScriptErrorLevel.Info, IsFullName = true)] // ver.40
         [JsonIgnore]
+        [IgnoreEquality]
         public AutoRotateType AutoRotate
         {
             get { return _bookSetting?.AutoRotate ?? default; }
@@ -340,11 +353,32 @@ namespace NeeView
         [PropertyPercent(0.1, 2.0, TickFrequency = 0.01)]
         [Obsolete("no used"), Alternative($"nv.Config.BookSetting.BaseScale", 40, ScriptErrorLevel.Info, IsFullName = true)] // ver.40
         [JsonIgnore]
+        [IgnoreEquality]
         public double BaseScale
         {
             get { return _bookSetting?.BaseScale ?? 1.0; }
             set { if (_bookSetting is not null) _bookSetting.BaseScale = value; }
         }
+
+        // ウィンドウ枠内の移動に制限する
+        [Obsolete("no used"), Alternative(nameof(MovementConstraint), 46, ScriptErrorLevel.Warning)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public bool IsLimitMove
+        {
+            get { return MovementConstraint.IsLimited; }
+            set { }
+        }
+
+        // 移動ロック状態で開始する
+        [Obsolete("no used"), Alternative(nameof(MovementConstraint), 46, ScriptErrorLevel.Warning)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public bool IsMoveLockStart
+        {
+            get { return MovementConstraint.IsLockStart; }
+            set { }
+        }
+
+        #endregion
 
         /// <summary>
         /// AutoRotate プロパティを外部情報に依存させる
@@ -354,9 +388,6 @@ namespace NeeView
         {
             _bookSetting = bookSetting;
         }
-
-        #endregion
-
 
         /// <summary>
         /// ストレッチモード設定
@@ -369,8 +400,8 @@ namespace NeeView
             {
                 _stretchMode = value;
                 _validStretchMode = _stretchMode != PageStretchMode.None ? value : _validStretchMode;
-                RaisePropertyChanged(nameof(StretchMode));
-                RaisePropertyChanged(nameof(ValidStretchMode));
+                OnPropertyChanged(nameof(StretchMode));
+                OnPropertyChanged(nameof(ValidStretchMode));
             }
         }
     }
@@ -396,45 +427,5 @@ namespace NeeView
         /// 方向に依存、縦方向は上に固定
         /// </summary>
         DirectionDependentAndTop,
-    }
-
-    public enum ViewHorizontalOrigin
-    {
-        Center,
-        Left,
-        Right,
-        DirectionDependent,
-        CenterOrLeft,
-        CenterOrRight,
-        CenterOrDirectionDependent,
-    }
-
-    public enum ViewVerticalOrigin
-    {
-        Center,
-        Top,
-        Bottom,
-        DirectionDependent,
-        CenterOrTop,
-        CenterOrBottom,
-        CenterOrDirectionDependent,
-    }
-
-    public enum AutoRotatePolicy
-    {
-        /// <summary>
-        /// 表示領域に合わせる
-        /// </summary>
-        FitToViewArea,
-
-        /// <summary>
-        /// 横長にする
-        /// </summary>
-        ToLandscape,
-
-        /// <summary>
-        /// 縦長にする
-        /// </summary>
-        ToPortrait,
     }
 }

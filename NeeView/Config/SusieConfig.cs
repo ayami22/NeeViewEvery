@@ -1,15 +1,17 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class SusieConfig : BindableBaseFull
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class SusieConfig : ObservableObject
     {
-        private bool _isEnabled;
-        private bool _isFirstOrderSusieImage;
-        private bool _isFirstOrderSusieArchive;
-        private string _susiePluginPath = "";
+        [DefaultEquality] private bool _isEnabled;
+        [DefaultEquality] private bool _isFirstOrderSusieImage;
+        [DefaultEquality] private bool _isFirstOrderSusieArchive;
+        [DefaultEquality] private string _susiePluginPath = "";
 
 
         /// <summary>

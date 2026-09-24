@@ -1,12 +1,12 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.Linq;
 using NeeView.PageFrames;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -16,8 +16,7 @@ namespace NeeView
 {
     // TODO: BookMemoryService: RawSourceとViewSource を同列に管理。ページ単位で増減させる方向で。
     [LocalDebug]
-    [NotifyPropertyChanged]
-    public partial class BookPageLoader : IDisposable, INotifyPropertyChanged
+    public partial class BookPageLoader : ObservableObject, IDisposable
     {
         private readonly BookContext _bookContext;
         private readonly PageFrameFactory _frameFactory;
@@ -62,9 +61,6 @@ namespace NeeView
             _disposables.Add(_jobAheadClient);
         }
 
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
 
         public bool IsBusy
         {
@@ -160,7 +156,7 @@ namespace NeeView
             Task.Run(() => LoadAsync(context, CancellationToken.None));
         }
 
-        private async ValueTask LoadAsync(BookLoadContext context, CancellationToken token)
+        private async Task LoadAsync(BookLoadContext context, CancellationToken token)
         {
             Debug.Assert(context.Direction is 1 or -1);
 
@@ -269,7 +265,7 @@ namespace NeeView
         /// <param name="range">ページ範囲</param>
         /// <param name="direction">ページ方向</param>
         /// <param name="token">キャンセルトークン</param>
-        private async ValueTask LoadMainAsync(PageRange range, int direction, CancellationToken token)
+        private async Task LoadMainAsync(PageRange range, int direction, CancellationToken token)
         {
             var indexes = Enumerable.Range(range.Min.Index, range.Max.Index - range.Min.Index + 1).ToList();
             var pages = indexes.Direction(direction).Select(e => _bookContext.GetPage(e, true)).WhereNotNull().ToList();
@@ -302,7 +298,7 @@ namespace NeeView
         /// <param name="direction">先読み方向</param>
         /// <param name="limit">先読みページ数上限</param>
         /// <param name="token">キャンセルトークン</param>
-        private async ValueTask<(int Count, PagePosition Position)> LoadAheadAsync(PagePosition position, int direction, int limit, CancellationToken token)
+        private async Task<(int Count, PagePosition Position)> LoadAheadAsync(PagePosition position, int direction, int limit, CancellationToken token)
         {
             var count = 0;
             var pos = position;
@@ -331,7 +327,7 @@ namespace NeeView
             return (count, pos);
         }
 
-        public async ValueTask<PageFrame?> LoadAheadCoreAsync(PagePosition pos, int direction, CancellationToken token)
+        public async Task<PageFrame?> LoadAheadCoreAsync(PagePosition pos, int direction, CancellationToken token)
         {
             NVDebug.AssertMTA();
             token.ThrowIfCancellationRequested();

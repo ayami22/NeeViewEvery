@@ -12,9 +12,11 @@ namespace NeeView
             this.ShortCutKey = new ShortcutKey("F11");
             this.MouseGesture = new MouseSequence("U");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             var windowStateManager = MainWindow.Current.WindowStateManager;
             return new Binding(nameof(windowStateManager.IsFullScreen)) { Source = windowStateManager, Mode = BindingMode.OneWay };
@@ -22,13 +24,15 @@ namespace NeeView
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            var windowStateManager = MainWindow.Current.WindowStateManager;
-            return windowStateManager.IsFullScreen ? TextResources.GetString("ToggleFullScreenCommand.Off") : TextResources.GetString("ToggleFullScreenCommand.On");
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewWindowControl.IsFullScreen);
+            return GetStateExecuteMessage(state);
         }
 
+        [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            MainViewComponent.Current.ViewWindowControl.ToggleWindowFullScreen(sender);
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewWindowControl.IsFullScreen);
+            MainViewComponent.Current.ViewWindowControl.SetWindowFullScreen(sender, state);
         }
     }
 }

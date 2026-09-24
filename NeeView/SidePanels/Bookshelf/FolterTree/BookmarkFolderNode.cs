@@ -34,10 +34,11 @@ namespace NeeView
             {
                 if (_children == null)
                 {
-                    _children = new ObservableCollection<FolderTreeNodeBase>(BookmarkSource
+                    _children = new ObservableCollection<FolderTreeNodeBase>(BookmarkSource.WithLock(e => e.Children
                         .Where(e => e.Value is BookmarkFolder)
                         .OrderBy(e => e.Value, new HasNameComparer())
-                        .Select(e => new BookmarkFolderNode(e, this)));
+                        .Select(e => new BookmarkFolderNode(e, this)))
+                        .ToList());
                 }
                 return _children;
             }
@@ -57,9 +58,9 @@ namespace NeeView
             return true;
         }
 
-        public override async ValueTask<bool> RenameAsync(string name)
+        public override Task<bool> RenameAsync(string name)
         {
-            return await Task.FromResult(Rename(name));
+            return Task.FromResult(Rename(name));
         }
 
         public bool Rename(string name)
@@ -73,13 +74,12 @@ namespace NeeView
 
         public virtual bool ContainsBookmark(string path)
         {
-            return BookmarkSource.Any(e => e.Value is Bookmark bookmark && bookmark.Path == path);
+            return BookmarkSource.WithLock(e => e.Children.Any(e => e.Value is Bookmark bookmark && bookmark.Path == path));
         }
 
         public virtual DateTime GetLastEntryTime()
         {
-            if (!BookmarkSource.Any()) return default;
-            return BookmarkSource.Select(e => e.Value is Bookmark bookmark ? bookmark.EntryTime : default).Max();
+            return BookmarkSource.Value is BookmarkFolder folder ? folder.EntryTime : default;
         }
     }
 

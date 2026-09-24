@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Properties;
 using NeeView.Windows.Property;
 using System.Collections.Generic;
@@ -9,12 +10,17 @@ using System.Windows;
 
 namespace NeeView
 {
-    public class InformationConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class InformationConfig : ObservableObject
     {
         private static readonly string _defaultDateTimeFormat = TextResources.GetString("Information.DateFormat");
-        private static readonly string _defaultMapProgramFormat = @"https://www.google.com/maps/place/$Lat+$Lon/";
-        private GridLength _propertyHeaderWidth = new(128.0);
+        private static readonly string _defaultMapProgramFormat = @"https://www.google.com/maps/place/{Lat}+{Lon}/";
 
+        [DefaultEquality] private GridLength _propertyHeaderWidth = new(128.0);
+        [DefaultEquality] private string? _dateTimeFormat = null;
+        [DefaultEquality] private string? _mapProgramFormat;
+
+        [IgnoreEquality]
         private readonly Dictionary<InformationGroup, bool> _groupVisibilityMap = new()
         {
             [InformationGroup.File] = true,
@@ -27,18 +33,13 @@ namespace NeeView
             [InformationGroup.Extras] = false,
         };
 
-        [JsonInclude, JsonPropertyName(nameof(DateTimeFormat))]
-        public string? _dateTimeFormat = null;
-        [JsonInclude, JsonPropertyName(nameof(MapProgramFormat))]
-        public string? _mapProgramFormat;
-
 
         private bool SetVisibleGroup(InformationGroup group, bool isVisible, [CallerMemberName] string? propertyName = null)
         {
             if (_groupVisibilityMap[group] == isVisible) return false;
 
             _groupVisibilityMap[group] = isVisible;
-            RaisePropertyChanged(propertyName);
+            OnPropertyChanged(propertyName);
             return true;
         }
 
@@ -56,6 +57,14 @@ namespace NeeView
             set { SetProperty(ref _dateTimeFormat, (string.IsNullOrWhiteSpace(value) || value == _defaultDateTimeFormat) ? null : value); }
         }
 
+        [JsonPropertyName(nameof(DateTimeFormat))]
+        [PropertyMapIgnore]
+        public string? DateTimeFormatRaw
+        {
+            get { return _dateTimeFormat; }
+            set { _dateTimeFormat = value; }
+        }
+
         [JsonIgnore]
         [PropertyMember]
         public string MapProgramFormat
@@ -64,6 +73,13 @@ namespace NeeView
             set { SetProperty(ref _mapProgramFormat, (string.IsNullOrWhiteSpace(value) || value == _defaultMapProgramFormat) ? null : value); }
         }
 
+        [JsonPropertyName(nameof(MapProgramFormat))]
+        [PropertyMapIgnore]
+        public string? MapProgramFormatRaw
+        {
+            get { return _mapProgramFormat; }
+            set { _mapProgramFormat = value; }
+        }
 
         [PropertyMember]
         public bool IsVisibleFile
@@ -124,6 +140,7 @@ namespace NeeView
         #region HiddenParameters
 
         [JsonIgnore]
+        [IgnoreEquality]
         [PropertyMapIgnore]
         public ReadOnlyDictionary<InformationGroup, bool> GroupVisibilityMap => new(_groupVisibilityMap);
 

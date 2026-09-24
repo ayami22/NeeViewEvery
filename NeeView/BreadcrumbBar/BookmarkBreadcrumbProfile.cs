@@ -21,22 +21,21 @@ namespace NeeView
             return s;
         }
 
-        public async ValueTask<List<BreadcrumbToken>> GetChildrenAsync(QueryPath query, CancellationToken token)
+        public async Task<List<BreadcrumbToken>> GetChildrenAsync(QueryPath query, CancellationToken token)
         {
             if (query.Scheme != QueryScheme.Bookmark) return new();
 
             var node = BookmarkCollection.Current.FindNode(query);
             if (node is null) return new();
 
-            var list = node
+            var list = node.WithLock(e => e.Children
                 .Select(e => e.Value)
                 .OfType<BookmarkFolder>()
                 .Select(e => e.Name)
                 .WhereNotNull()
                 .Select(e => new BreadcrumbToken(query, e, null))
-                .ToList();
+                .ToList());
 
-            await ValueTask.CompletedTask;
             return list;
         }
 

@@ -5,7 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:NeeView.Setting"
              xmlns:osc="clr-namespace:OpenSourceControls"
-             xmlns:nlc="clr-namespace:NeeView.Windows.Controls"
+             xmlns:nwc="clr-namespace:NeeView.Windows.Controls"
              xmlns:nv="clr-namespace:NeeView"
              xmlns:properties="clr-namespace:NeeView.Properties"
              mc:Ignorable="d" 
@@ -13,9 +13,6 @@
 
     <UserControl.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Styles/TextBoxIcons.xaml"/>
-            </ResourceDictionary.MergedDictionaries>
 
             <nv:EnumToBooleanConverter x:Key="EnumToBooleanConverter"/>
 
@@ -31,14 +28,13 @@
 
             <StackPanel Margin="0,5,0,0">
 
-                <DockPanel Margin="5">
+                <DockPanel Margin="5" KeyboardNavigation.TabNavigation="Local">
                     <TextBlock Text="{properties:TextBinding CustomBackgroundControl.Color}" MinWidth="50" VerticalAlignment="Center"/>
-                    <TextBox Text="{Binding Color}" MinWidth="100" BorderThickness="1" Padding="0,0,2,0" VerticalContentAlignment="Center"/>
-                    <osc:ComboColorPicker SelectedColor="{Binding Color, Mode=TwoWay}"/>
+                    <nwc:ColorPicker Color="{Binding Color}" ColorMode="{Binding Source={x:Static nv:Config.Current}, Path=System.ColorMode}" />
                 </DockPanel>
                 <DockPanel Margin="5">
                     <TextBlock Text="{properties:TextBinding CustomBackgroundControl.Image}" MinWidth="50" VerticalAlignment="Center"/>
-                    <nlc:FileNameBox FileDialogType="OpenFile" Title="{properties:TextBinding CustomBackgroundControl.ImageSelect}" Filter="All|*.*" MinHeight="24"
+                    <nwc:FileNameBox FileDialogType="OpenFile" Title="{properties:TextBinding CustomBackgroundControl.ImageSelect}" Filter="All|*.*" MinHeight="24"
                             Note="{properties:TextBinding CustomBackgroundControl.ImageSelect.Remarks}"
                                  Text="{Binding ImageFileName, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"/>
                 </DockPanel>

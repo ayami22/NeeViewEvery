@@ -27,6 +27,20 @@ namespace NeeView
         public event EventHandler<ParameterChangedEventArgs>? ParameterChanged;
 
 
+        /// <summary>
+        /// コマンドパラメーター無効化フラグ
+        /// </summary>
+        /// <remarks>
+        /// コマンドパラメーターは廃止されたが、スクリプト等からのアクセスでエラーにならないようにするために残す場合のフラグ。
+        /// </remarks>
+        public bool Obsolete { get; set; }
+
+        /// <summary>
+        /// ScriptCommand 引数説明
+        /// </summary>
+        public string? ArgsDescription { get; set; }
+
+
         public CommandParameter? GetRaw()
         {
             return _parameter;
@@ -79,12 +93,6 @@ namespace NeeView
         {
             ParameterChanged?.Invoke(this, new ParameterChangedEventArgs(e.PropertyName));
         }
-
-        public bool EqualsDefault()
-        {
-            return GetDefault().MemberwiseEquals(_parameter);
-        }
-
     }
 
 

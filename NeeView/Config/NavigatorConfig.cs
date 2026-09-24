@@ -1,13 +1,15 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class NavigatorConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class NavigatorConfig : ObservableObject
     {
-        private bool _isVisibleThumbnail;
-        private double _thumbnailHeight = 256.0;
-        private bool _isVisibleControlBar;
+        [DefaultEquality] private bool _isVisibleThumbnail;
+        [DefaultEquality] private double _thumbnailHeight = 256.0;
+        [DefaultEquality] private bool _isVisibleControlBar;
 
         [PropertyMember]
         public bool IsVisibleThumbnail
@@ -20,7 +22,7 @@ namespace NeeView
         public double ThumbnailHeight
         {
             get { return _thumbnailHeight; }
-            set { SetProperty(ref _thumbnailHeight, value); }
+            set { SetProperty(ref _thumbnailHeight, AppMath.Round(value)); }
         }
 
         [PropertyMember]
@@ -29,8 +31,6 @@ namespace NeeView
             get { return _isVisibleControlBar; }
             set { SetProperty(ref _isVisibleControlBar, value); }
         }
-
-
     }
 }
 

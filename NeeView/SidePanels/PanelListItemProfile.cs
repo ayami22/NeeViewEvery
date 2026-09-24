@@ -1,4 +1,6 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory.ComponentModel;
 using NeeView.Windows.Property;
 using System;
 using System.Diagnostics;
@@ -27,23 +29,21 @@ namespace NeeView
     /// <summary>
     /// リスト項目の表示形式
     /// </summary>
-    public class PanelListItemProfile : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PanelListItemProfile : ObservableObject
     {
-        public static readonly PanelListItemProfile DefaultNormalItemProfile = new(PanelListItemImageShape.Square, 0, true, false, true, false);
-        public static readonly PanelListItemProfile DefaultContentItemProfile = new(PanelListItemImageShape.Square, 64, true, true, true, false);
-        public static readonly PanelListItemProfile DefaultBannerItemProfile = new(PanelListItemImageShape.Banner, 200, true, false, true, false);
-        public static readonly PanelListItemProfile DefaultThumbnailItemProfile = new(PanelListItemImageShape.Original, 128, true, false, true, true);
-
         private static Rect _rectDefault = new(0, 0, 1, 1);
         private static Rect _rectBanner = new(0, 0, 1, 0.6);
         private static readonly SolidColorBrush _brushBanner = new(Color.FromArgb(0x20, 0x99, 0x99, 0x99));
 
-        private PanelListItemImageShape _imageShape;
-        private int _imageWidth;
-        private bool _isDetailPopupEnabled = true;
-        private bool _isImagePopupEnabled;
-        private bool _isTextVisible;
-        private bool _isTextWrapped;
+        [DefaultEquality] private PanelListItemImageShape _imageShape;
+        [DefaultEquality] private int _imageWidth;
+        [DefaultEquality] private bool _isDetailPopupEnabled = true;
+        [DefaultEquality] private bool _isImagePopupEnabled;
+        [DefaultEquality] private bool _isTextVisible;
+        [DefaultEquality] private bool _isTextWrapped;
+        [DefaultEquality] private bool _isTagVisible;
+        [DefaultEquality] private bool _isIconOverlay;
         private bool _isTextHeightDirty = true;
         private double _textHeight;
 
@@ -52,14 +52,16 @@ namespace NeeView
         {
         }
 
-        public PanelListItemProfile(PanelListItemImageShape imageShape, int imageWidth, bool isDetailPopupEnalbed, bool isImagePopupEnabled, bool isTextVisible, bool isTextWrapped)
+        public PanelListItemProfile(PanelListItemImageShape imageShape, int imageWidth, bool isDetailPopupEnabled, bool isImagePopupEnabled, bool isTextVisible, bool isTextWrapped, bool isTagVisible, bool isIconOverlay)
         {
             _imageShape = imageShape;
             _imageWidth = imageWidth;
-            _isDetailPopupEnabled = isDetailPopupEnalbed;
+            _isDetailPopupEnabled = isDetailPopupEnabled;
             _isImagePopupEnabled = isImagePopupEnabled;
             _isTextVisible = isTextVisible;
             _isTextWrapped = isTextWrapped;
+            _isTagVisible = isTagVisible;
+            _isIconOverlay = isIconOverlay;
 
             UpdateTextHeight();
         }
@@ -76,7 +78,7 @@ namespace NeeView
                 if (_imageShape != value)
                 {
                     _imageShape = value;
-                    RaisePropertyChanged(null);
+                    OnPropertyChanged("");
                 }
             }
         }
@@ -89,8 +91,8 @@ namespace NeeView
             {
                 if (SetProperty(ref _imageWidth, Math.Max(0, value)))
                 {
-                    RaisePropertyChanged(nameof(ShapeWidth));
-                    RaisePropertyChanged(nameof(ShapeHeight));
+                    OnPropertyChanged(nameof(ShapeWidth));
+                    OnPropertyChanged(nameof(ShapeHeight));
                 }
             }
         }
@@ -127,6 +129,20 @@ namespace NeeView
                     UpdateTextHeight();
                 }
             }
+        }
+
+        [PropertyMember]
+        public bool IsTagVisible
+        {
+            get { return _isTagVisible; }
+            set { SetProperty(ref _isTagVisible, value); }
+        }
+
+        [PropertyMember]
+        public bool IsIconOverlay
+        {
+            get { return _isIconOverlay; }
+            set { SetProperty(ref _isIconOverlay, value); }
         }
 
         #endregion
@@ -250,7 +266,7 @@ namespace NeeView
 
         #endregion
 
-        public PanelListItemProfile Clone()
+        public PanelListItemProfile CloneInstance()
         {
             var profile = ObjectExtensions.DeepCopy(this);
             profile.UpdateTextHeight();
@@ -261,8 +277,8 @@ namespace NeeView
         public void UpdateTextHeight()
         {
             _isTextHeightDirty = true;
-            RaisePropertyChanged(nameof(TextHeight));
-            RaisePropertyChanged(nameof(LayoutedTextHeight));
+            OnPropertyChanged(nameof(TextHeight));
+            OnPropertyChanged(nameof(LayoutedTextHeight));
         }
 
         // calc textbox height
@@ -286,6 +302,34 @@ namespace NeeView
             double height = (int)textBlock.ActualHeight + 1.0;
 
             return height;
+        }
+    }
+
+    public class NormalItemProfile : PanelListItemProfile
+    {
+        public NormalItemProfile() : base(PanelListItemImageShape.Square, 0, true, false, true, false, true, false)
+        {
+        }
+    }
+
+    public class ContentItemProfile : PanelListItemProfile
+    {
+        public ContentItemProfile() : base(PanelListItemImageShape.Square, 64, true, true, true, false, true, false)
+        {
+        }
+    }
+
+    public class BannerItemProfile : PanelListItemProfile
+    {
+        public BannerItemProfile() : base(PanelListItemImageShape.Banner, 200, true, false, true, false, true, false)
+        {
+        }
+    }
+
+    public class ThumbnailItemProfile : PanelListItemProfile
+    {
+        public ThumbnailItemProfile() : base(PanelListItemImageShape.Original, 128, true, false, true, true, true, false)
+        {
         }
     }
 }

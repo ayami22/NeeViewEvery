@@ -1,14 +1,16 @@
-﻿using NeeLaboratory.Generators;
+﻿//#define LOCAL_DEBUG
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.Generators;
 using System;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace NeeView.PageFrames
 {
-    [NotifyPropertyChanged]
-    public partial class LoupeTransformContext : IPointControl, IScaleControl, INotifyPropertyChanged, INotifyTransformChanged
+    [LocalDebug]
+    public partial class LoupeTransformContext : ObservableObject, IPointControl, IScaleControl, INotifyTransformChanged
     {
         private PageFrameContext _context;
         private LoupeTransform _transform = new LoupeTransform();
@@ -18,9 +20,6 @@ namespace NeeView.PageFrames
         {
             _context = context;
         }
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
 
         [Subscribable]
         public event TransformChangedEventHandler? TransformChanged;
@@ -51,10 +50,14 @@ namespace NeeView.PageFrames
         // NOTE: no use easing function.
         public void SetPoint(Point value, TimeSpan span, IEasingFunction? easeX, IEasingFunction? easeY)
         {
+            // 座標の小数点以下は切り捨てる（描画品質の向上のため）
+            value = TransformTools.RoundPoint(value);
+
             if (_transform.Point != value)
             {
+                LocalDebug.WriteLine($"$$ {{{Point:f0}}} to {{{value:f0}}} ({span.TotalMilliseconds})");
                 _transform.SetPoint(value);
-                RaisePropertyChanged(nameof(Point));
+                OnPropertyChanged(nameof(Point));
                 TransformChanged?.Invoke(this, new TransformChangedEventArgs(this, TransformCategory.Loupe, TransformAction.Point));
             }
         }
@@ -75,7 +78,7 @@ namespace NeeView.PageFrames
             if (_transform.Scale != value)
             {
                 _transform.SetScale(value);
-                RaisePropertyChanged(nameof(Scale));
+                OnPropertyChanged(nameof(Scale));
                 TransformChanged?.Invoke(this, new TransformChangedEventArgs(this, TransformCategory.Loupe, TransformAction.Scale, trigger));
             }
         }

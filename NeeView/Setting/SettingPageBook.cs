@@ -25,7 +25,7 @@ namespace NeeView.Setting
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.System, nameof(SystemConfig.IsOpenBookAtCurrentPlace))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.ExcludeRegexes)),
                 new SettingItemCollectionControl() { Collection = Config.Current.Book.ExcludeRegexes, AddDialogHeader = TextResources.GetString("AddParameterDialog.ExclusionPattern"), DefaultCollection = BookConfig.DefaultExcludeRegexes, IsEditable = true, IsRegexRuleEnabled = true }));
-            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.BookThumbnailFileName))));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.BookThumbnailRegex))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.BookThumbnailDepth))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.FrameSpace))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.WideRatio))));
@@ -72,7 +72,7 @@ namespace NeeView.Setting
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.IsPrioritizePageMove))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.IsReadyToPageMove))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.PageEndAction))));
-            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.ResetNextBookPage))));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.ResetNextBookPageMode))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.IsNotifyPageLoop))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Book, nameof(BookConfig.TerminalSound))));
 
@@ -130,7 +130,12 @@ namespace NeeView.Setting
             section.Children.Add(new SettingItemMultiProperty(
                 PropertyMemberElement.Create(defaultSetting, nameof(BookSettingConfig.BaseScale)),
                 PropertyMemberElement.Create(settingPolicy, nameof(BookSettingPolicyConfig.BaseScale))));
-
+            section.Children.Add(new SettingItemMultiProperty(
+                PropertyMemberElement.Create(defaultSetting, nameof(BookSettingConfig.EffectProfileId)),
+                PropertyMemberElement.Create(settingPolicy, nameof(BookSettingPolicyConfig.EffectProfileId)))
+            {
+                Content1 = TextResources.GetString("Word.Default"),
+            });
             this.Items.Add(section);
 
             section = new SettingItemSection(TextResources.GetString("SettingPage.Book.SubFolder"));

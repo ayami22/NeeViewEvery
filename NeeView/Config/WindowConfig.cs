@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows;
 using NeeView.Windows.Property;
 using System;
@@ -6,16 +7,20 @@ using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class WindowConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class WindowConfig : ObservableObject
     {
-        private bool _isTopmost = false;
-        private WindowStateEx _state;
-        private bool _isCaptionEmulateInFullScreen;
-        private bool _mouseActivateAndEat;
-        private bool _isAeroSnapPlacementEnabled = true;
-        private bool _isAutoHideInNormal = false;
-        private bool _isAutoHideInMaximized = false;
-        private bool _IsAutoHideInFullScreen = true;
+        [DefaultEquality] private bool _isTopmost = false;
+        [IgnoreEquality] private WindowStateEx _state;
+        [DefaultEquality] private bool _isCaptionEmulateInFullScreen;
+        [DefaultEquality] private bool _mouseActivateAndEat;
+        [DefaultEquality] private bool _allowActivateOnDrop = true;
+        [DefaultEquality] private bool _isAeroSnapPlacementEnabled = true;
+        [DefaultEquality] private bool _isAutoHideInNormal = false;
+        [DefaultEquality] private bool _isAutoHideInMaximized = false;
+        [DefaultEquality] private bool _isAutoHideInFullScreen = true;
+        [DefaultEquality] private bool _isAutoHideInFullDesktop = true;
+        [DefaultEquality] private bool _isAutoHideScrollBar = true;
 
 
         [PropertyMember]
@@ -32,7 +37,6 @@ namespace NeeView
             set { SetProperty(ref _isCaptionEmulateInFullScreen, value); }
         }
 
-
         [PropertyMember]
         public bool MouseActivateAndEat
         {
@@ -40,10 +44,18 @@ namespace NeeView
             set { SetProperty(ref _mouseActivateAndEat, value); }
         }
 
+        [PropertyMember]
+        public bool AllowActivateOnDrop
+        {
+            get { return _allowActivateOnDrop; }
+            set { SetProperty(ref _allowActivateOnDrop, value); }
+        }
+
         /// <summary>
         /// ウィンドウ状態
         /// </summary>
         [PropertyMember]
+        [JsonIgnore]
         public WindowStateEx State
         {
             get { return _state; }
@@ -81,10 +93,23 @@ namespace NeeView
         [PropertyMember]
         public bool IsAutoHideInFullScreen
         {
-            get { return _IsAutoHideInFullScreen; }
-            set { SetProperty(ref _IsAutoHideInFullScreen, value); }
+            get { return _isAutoHideInFullScreen; }
+            set { SetProperty(ref _isAutoHideInFullScreen, value); }
         }
 
+        [PropertyMember]
+        public bool IsAutoHideInFullDesktop
+        {
+            get { return _isAutoHideInFullDesktop; }
+            set { SetProperty(ref _isAutoHideInFullDesktop, value); }
+        }
+
+        [PropertyMember]
+        public bool IsAutoHideScrollBar
+        {
+            get { return _isAutoHideScrollBar; }
+            set { SetProperty(ref _isAutoHideScrollBar, value); }
+        }
 
         #region HiddenParameters
 
@@ -92,13 +117,15 @@ namespace NeeView
         /// フルスクリーンから復帰するウィンドウ状態
         /// </summary>
         [PropertyMapIgnore]
-        public WindowStateEx LastState { get; set; }
+        [DefaultEquality]
+        public WindowStateEx LastState { get; set; } = WindowStateEx.Normal;
 
         /// <summary>
         /// 復元ウィンドウ座標
         /// </summary>
         [PropertyMapIgnore]
         [ObjectMergeReferenceCopy]
+        [DefaultEquality]
         public WindowPlacement? WindowPlacement { get; set; }
 
         /// <summary>

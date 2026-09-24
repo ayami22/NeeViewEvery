@@ -1,7 +1,7 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Collection;
-using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.IO;
 using NeeLaboratory.Linq;
@@ -21,7 +21,7 @@ using System.Threading.Tasks;
 namespace NeeView
 {
     [LocalDebug]
-    public partial class Playlist : BindableBase
+    public partial class Playlist : ObservableObject
     {
         public static Playlist Dummy { get; } = new Playlist("") { ErrorMessage = "This is dummy." };
 
@@ -77,7 +77,7 @@ namespace NeeView
             {
                 if (SetProperty(ref _fileStamp, value))
                 {
-                    RaisePropertyChanged(nameof(Path));
+                    OnPropertyChanged(nameof(Path));
                 }
             }
         }
@@ -99,7 +99,7 @@ namespace NeeView
                     {
                         _isDirty = value;
                     }
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -134,7 +134,7 @@ namespace NeeView
                         _itemsMap = new MultiMap<string, PlaylistItem>();
                     }
 
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                     CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
                 }
             }
@@ -261,6 +261,16 @@ namespace NeeView
                     .WhereNotNull()
                     .ToList();
             }
+        }
+
+        public void SetItemPath(PlaylistItem item, string path)
+        {
+            if (_items is null) return;
+            if (!_items.Contains(item)) return;
+
+            _itemsMap.Remove(item.Path, item);
+            item.Path = path;
+            _itemsMap.Add(item.Path, item);
         }
 
         public List<PlaylistItem>? Add(IEnumerable<string> paths)
@@ -432,7 +442,7 @@ namespace NeeView
         /// <param name="progress"></param>
         /// <param name="token"></param>
         /// <returns>無効項目数</returns>
-        public async ValueTask<int> ResolveUnlinkedAsync(IProgress<ProgressContext>? progress, CancellationToken token)
+        public async Task<int> ResolveUnlinkedAsync(IProgress<ProgressContext>? progress, CancellationToken token)
         {
             if (!IsEditable) return 0;
 
@@ -451,12 +461,13 @@ namespace NeeView
                 progressContext.ProgressValue = (double)count / items.Count;
                 progress?.Report(progressContext);
 
+                item.IsUnlinked = false;
                 if (!await ArchiveEntryUtility.ExistsAsync(item.Path, false, token))
                 {
                     var resolved = FileResolver.Current.ResolveArchivePath(item.Path);
                     if (resolved != null)
                     {
-                        item.Path = resolved.Path;
+                        SetItemPath(item, resolved.Path);
                         _isDirty = true;
                     }
                     else
@@ -654,8 +665,6 @@ namespace NeeView
             if (!IsEditable) return false;
             if (items is null || items.Count == 0) return false;
 
-            Debug.Assert(items.SequenceEqual(items.OrderBy(e => _items.IndexOf(e))));
-
             if (Config.Current.Playlist.IsGroupBy)
             {
                 var place = items.First().Place;
@@ -696,8 +705,6 @@ namespace NeeView
         {
             if (!IsEditable) return false;
             if (items is null || items.Count == 0) return false;
-
-            Debug.Assert(items.SequenceEqual(items.OrderBy(e => _items.IndexOf(e))));
 
             if (Config.Current.Playlist.IsGroupBy)
             {
@@ -770,6 +777,14 @@ namespace NeeView
             }
         }
 
+        public void ClearCache()
+        {
+            foreach(var item in CloneItems())
+            {
+                item.ClearArchivePage();
+            }
+        }
+
 
         #region Save
 
@@ -812,49 +827,18 @@ namespace NeeView
                     this.FileStamp = new FileStamp(path, default);
                 }
 
-                var newFileName = this.Path + ".new.tmp";
-
                 try
                 {
-                    if (File.Exists(this.Path))
-                    {
-                        try
-                        {
-                            File.Delete(newFileName);
-                            SaveCore(newFileName);
-                            File.Replace(newFileName, this.Path, null);
-                            this.FileStamp = FileStamp.Create(this.Path);
-                        }
-                        catch
-                        {
-                            File.Delete(newFileName);
-                            throw;
-                        }
-                    }
-                    else
-                    {
-                        SaveCore(this.Path);
-                        this.FileStamp = FileStamp.Create(this.Path);
-                    }
-
+                    source.Save(this.Path, true, IsDefaultPlaylistsFolder(this.Path));
+                    this.FileStamp = FileStamp.Create(this.Path);
                     Saved?.Invoke(this, new PlaylistSavedEventArgs(this.Path));
-
                     return true;
                 }
                 catch (Exception ex)
                 {
-                    if (this.IsEditable)
-                    {
-                        this.IsEditable = false; // 以後編集不可
-                        ToastService.Current.Show(new Toast(ex.Message, TextResources.GetString("Playlist.FailedToSave"), ToastIcon.Error));
-                    }
+                    ToastService.Current.Show(new Toast(ex.Message, TextResources.GetString("Playlist.FailedToSave"), ToastIcon.Error));
                     return false;
                 }
-            }
-
-            void SaveCore(string path)
-            {
-                source.Save(path, true, IsDefaultPlaylistsFolder(path));
             }
         }
 
@@ -876,10 +860,10 @@ namespace NeeView
         {
             LocalDebug.WriteLine($"Path={path}, CreateNewFile={createNewFile}");
 
-            var file = new FileInfo(path);
-            if (file.Exists)
+            using (ProcessLock.Lock())
             {
-                using (ProcessLock.Lock())
+                var file = new FileInfo(path);
+                if (FileIO.Exists(file))
                 {
                     try
                     {
@@ -887,6 +871,24 @@ namespace NeeView
                         var isEditable = !file.Attributes.HasFlag(FileAttributes.ReadOnly);
                         var playlist = new Playlist(path, file.LastWriteTime, playlistFile, false);
                         playlist.IsEditable = isEditable;
+
+                        // Ver 2.0.1 より古いプレイリストの場合はResolve登録して更新する
+                        // NOTE: 通常はバージョン更新時やインポート時に自動で処理されるが、手動で古いバージョンのプレイリストが配置された場合に処理する
+                        if (playlistFile.Format.CompareTo(new FormatVersion(PlaylistSource.FormatName, VersionNumber.Playlist2_0_1)) < 0)
+                        {
+                            try
+                            {
+                                playlistFile.AddToFileResolver();
+                            }
+                            catch (Exception ex)
+                            {
+                                // できるだけ登録できればよいので例外はスルー
+                                Debug.WriteLine(ex);
+                            }
+                            playlist.IsDirty = true;
+                            playlist.DelaySave();
+                        }
+
                         return playlist;
                     }
                     catch (Exception ex)
@@ -895,19 +897,19 @@ namespace NeeView
                         return new Playlist(path) { ErrorMessage = ex.Message };
                     }
                 }
-            }
-            else if (file.Directory?.Exists == true || IsDefaultPlaylistsFolder(file))
-            {
-                var playlist = new Playlist(path, default, new PlaylistSource(), true);
-                if (createNewFile)
+                else if (FileIO.Exists(file.Directory) || IsDefaultPlaylistsFolder(file))
                 {
-                    playlist.Save(true);
+                    var playlist = new Playlist(path, default, new PlaylistSource(), true);
+                    if (createNewFile)
+                    {
+                        playlist.Save(true);
+                    }
+                    return playlist;
                 }
-                return playlist;
-            }
-            else
-            {
-                return new Playlist(path) { ErrorMessage = $"Playlist folder does not exists: '{file.Directory?.FullName}'" };
+                else
+                {
+                    return new Playlist(path) { ErrorMessage = $"Playlist folder does not exists: '{file.Directory?.FullName}'" };
+                }
             }
         }
 
@@ -1007,7 +1009,7 @@ namespace NeeView
                 var srcPath = item.Path;
                 var dstPath = dst + srcPath[src.Length..];
                 LocalDebug.WriteLine($"Path: {srcPath} => {dstPath}");
-                item.Path = dstPath;
+                SetItemPath(item, dstPath);
                 _isDirty = true;
             }
 

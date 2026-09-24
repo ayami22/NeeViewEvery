@@ -1,101 +1,112 @@
-﻿using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 
 namespace NeeView
 {
-    public class ViewItemsChangedEventArgs : EventArgs
+    public partial class PageListViewModel : ObservableObject
     {
-        public ViewItemsChangedEventArgs(List<Page> pages, int direction)
+        private readonly PageList _pageList;
+        private readonly PageListConfig _pageListConfig;
+
+
+        public PageListViewModel(PageList pageList)
         {
-            this.ViewItems = pages;
-            this.Direction = direction;
-        }
+            _pageList = pageList;
+            _pageListConfig = Config.Current.PageList;
 
-        public List<Page> ViewItems { get; set; }
-        public int Direction { get; set; }
-    }
+            _pageList.SubscribePropertyChanged(nameof(PageList.PageSortModeList),
+                (s, e) => AppDispatcher.Invoke(() => OnPropertyChanged(nameof(PageSortModeList))));
 
-    public class PageListViewModel : BindableBase
-    {
-        private PageList _model;
+            _pageList.SubscribePropertyChanged(nameof(PageList.PageSortMode),
+                (s, e) => AppDispatcher.Invoke(() => OnPropertyChanged(nameof(PageSortMode))));
 
-
-        public PageListViewModel(PageList model)
-        {
-            _model = model;
-
-            _model.AddPropertyChanged(nameof(PageList.PageSortModeList),
-                (s, e) => AppDispatcher.Invoke(() => RaisePropertyChanged(nameof(PageSortModeList))));
-
-            _model.AddPropertyChanged(nameof(PageList.PageSortMode),
-                (s, e) => AppDispatcher.Invoke(() => RaisePropertyChanged(nameof(PageSortMode))));
-
-            _model.PageHistoryChanged +=
+            _pageList.PageHistoryChanged +=
                 (s, e) => AppDispatcher.Invoke(() => UpdateMoveToHistoryCommandCanExecute());
 
-            _model.CollectionChanged +=
+            _pageList.CollectionChanged +=
                 (s, e) => AppDispatcher.Invoke(() => UpdateMoveToUpCommandCanExecute());
-
-            InitializeCommands();
 
             MoreMenuDescription = new PageListMoreMenuDescription(this);
         }
 
-        public Dictionary<PageNameFormat, string> FormatList { get; } = AliasNameExtensions.GetAliasNameDictionary<PageNameFormat>();
 
-        public Dictionary<PageSortMode, string> PageSortModeList => _model.PageSortModeList;
-
-        public PageSortMode PageSortMode
-        {
-            get => _model.PageSortMode;
-            set => _model.PageSortMode = value;
-        }
-
-        public PageList Model => _model;
-
-        public SearchBoxModel SearchBoxModel => _model.SearchBoxModel;
-
+        public PageList Model => _pageList;
 
         public PageListConfig PageListConfig => Config.Current.PageList;
 
-        #region Commands
+        public Dictionary<PageNameFormat, string> FormatList { get; } = AliasNameExtensions.GetAliasNameDictionary<PageNameFormat>();
 
-        public RelayCommand MoveToPreviousCommand { get; private set; }
-        public RelayCommand MoveToNextCommand { get; private set; }
-        public RelayCommand<KeyValuePair<int, PageHistoryUnit>> MoveToHistoryCommand { get; private set; }
-        public RelayCommand MoveToUpCommand { get; private set; }
+        public Dictionary<PageSortMode, string> PageSortModeList => _pageList.PageSortModeList;
+
+        public PageSortMode PageSortMode
+        {
+            get => _pageList.PageSortMode;
+            set => _pageList.PageSortMode = value;
+        }
+
+        public SearchBoxModel SearchBoxModel => _pageList.SearchBoxModel;
+
+        #region Commands
 
         public string MoveToPreviousCommandToolTip { get; } = CommandTools.CreateToolTipText("PageList.Back.ToolTip", Key.Left, ModifierKeys.Alt);
         public string MoveToNextCommandToolTip { get; } = CommandTools.CreateToolTipText("PageList.Next.ToolTip", Key.Right, ModifierKeys.Alt);
         public string MoveToUpCommandToolTip { get; } = CommandTools.CreateToolTipText("PageList.Up.ToolTip", Key.Up, ModifierKeys.Alt);
 
 
-        [MemberNotNull(nameof(MoveToPreviousCommand), nameof(MoveToNextCommand), nameof(MoveToHistoryCommand), nameof(MoveToUpCommand))]
-        private void InitializeCommands()
+        private bool CanMoveToPrevious() => _pageList.CanMoveToPrevious();
+
+        [RelayCommand(CanExecute = nameof(CanMoveToPrevious))]
+        private void MoveToPrevious()
         {
-            MoveToPreviousCommand = new RelayCommand(_model.MoveToPrevious, _model.CanMoveToPrevious);
-            MoveToNextCommand = new RelayCommand(_model.MoveToNext, _model.CanMoveToNext);
-            MoveToHistoryCommand = new RelayCommand<KeyValuePair<int, PageHistoryUnit>>(_model.MoveToHistory);
-            MoveToUpCommand = new RelayCommand(_model.MoveToParent, _model.CanMoveToParent);
+            _pageList.MoveToPrevious();
         }
 
+        private bool CanMoveToNext() => _pageList.CanMoveToNext();
 
-        private RelayCommand<PanelListItemStyle>? _setListItemStyle;
-        public RelayCommand<PanelListItemStyle> SetListItemStyle
+        [RelayCommand(CanExecute = nameof(CanMoveToNext))]
+        private void MoveToNext()
         {
-            get { return _setListItemStyle = _setListItemStyle ?? new RelayCommand<PanelListItemStyle>(SetListItemStyle_Executed); }
+            _pageList.MoveToNext();
         }
 
-        private void SetListItemStyle_Executed(PanelListItemStyle style)
+        [RelayCommand]
+        private void MoveToHistory(KeyValuePair<int, PageHistoryUnit> item)
+        {
+            _pageList.MoveToHistory(item);
+        }
+
+        private bool CanMoveToUp() => _pageList.CanMoveToParent();
+
+        [RelayCommand(CanExecute = nameof(CanMoveToUp))]
+        private void MoveToUp()
+        {
+            _pageList.MoveToParent();
+        }
+
+        [RelayCommand]
+        private void SetListItemStyle(PanelListItemStyle style)
         {
             Config.Current.PageList.PanelListItemStyle = style;
+        }
+
+        [RelayCommand]
+        private void ToggleVisibleFoldersTree()
+        {
+            _pageList.ToggleVisibleFoldersTree();
+        }
+
+        [RelayCommand]
+        private void SetFolderTreeLayout(FolderTreeLayout layout)
+        {
+            _pageListConfig.FolderTreeLayout = layout;
+            _pageListConfig.IsFolderTreeVisible = true;
         }
 
         #endregion Commands
@@ -133,7 +144,7 @@ namespace NeeView
 
             private MenuItem CreateListItemStyleMenuItem(string header, PanelListItemStyle style)
             {
-                return CreateListItemStyleMenuItem(header, _vm.SetListItemStyle, style, Config.Current.PageList);
+                return CreateListItemStyleMenuItem(header, _vm.SetListItemStyleCommand, style, Config.Current.PageList);
             }
 
             private MenuItem CreateCheckableMenuItem(string header, Binding binding)
@@ -152,7 +163,7 @@ namespace NeeView
 
         public List<KeyValuePair<int, PageHistoryUnit>> GetHistory(int direction, int size)
         {
-            return _model.GetHistory(direction, size);
+            return _pageList.GetHistory(direction, size);
         }
 
         /// <summary>
@@ -160,13 +171,27 @@ namespace NeeView
         /// </summary>
         private void UpdateMoveToHistoryCommandCanExecute()
         {
-            this.MoveToPreviousCommand.RaiseCanExecuteChanged();
-            this.MoveToNextCommand.RaiseCanExecuteChanged();
+            this.MoveToPreviousCommand.NotifyCanExecuteChanged();
+            this.MoveToNextCommand.NotifyCanExecuteChanged();
         }
 
         private void UpdateMoveToUpCommandCanExecute()
         {
-            this.MoveToUpCommand.RaiseCanExecuteChanged();
+            this.MoveToUpCommand.NotifyCanExecuteChanged();
         }
     }
+
+
+    public class ViewItemsChangedEventArgs : EventArgs
+    {
+        public ViewItemsChangedEventArgs(List<Page> pages, int direction)
+        {
+            this.ViewItems = pages;
+            this.Direction = direction;
+        }
+
+        public List<Page> ViewItems { get; set; }
+        public int Direction { get; set; }
+    }
+
 }

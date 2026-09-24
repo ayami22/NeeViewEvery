@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using PhotoSauce.MagicScaler;
 using System;
 using System.Threading;
@@ -12,7 +12,7 @@ namespace NeeView
     /// <summary>
     /// エントリに対応する表示画像
     /// </summary>
-    public class Picture : BindableBase
+    public class Picture : ObservableObject
     {
         private readonly IPictureSource _pictureSource;
 
@@ -48,7 +48,7 @@ namespace NeeView
         public ImageSource? ImageSource
         {
             get { return _imageSource; }
-            set { if (_imageSource != value) { _imageSource = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _imageSource, value); }
         }
 
         /// <summary>
@@ -74,7 +74,7 @@ namespace NeeView
         // 画像生成に影響する設定のハッシュ値取得
         private static int GetEnvironmentHashCode()
         {
-            return HashCode.Combine(Config.Current.ImageResizeFilter, Config.Current.ImageCustomSize);
+            return HashCode.Combine(Config.Current.ImageResizeFilter.GetEnvironmentHashCode(), Config.Current.ImageCustomSize.GetEnvironmentHashCode());
         }
 
         /// <summary>
@@ -118,7 +118,7 @@ namespace NeeView
         /// サイズを指定し、必要であれば作り直す。不要であればなにもしない。
         /// </summary>
         /// TODO: 名前は UpdateImageSource のほうがふさわしい
-        public async ValueTask<bool> CreateImageSourceAsync(object data, Size size, CancellationToken token)
+        public async Task<bool> CreateImageSourceAsync(object data, Size size, CancellationToken token)
         {
             var sizeSource = CreateSizeSource(size);
             if (sizeSource is null) return false;
@@ -163,7 +163,7 @@ namespace NeeView
             }
         }
 
-        private async ValueTask<ImageSource> CreateImageSourceAsync(object data, Size size, bool keepAspectRatio, CancellationToken token)
+        private async Task<ImageSource> CreateImageSourceAsync(object data, Size size, bool keepAspectRatio, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 

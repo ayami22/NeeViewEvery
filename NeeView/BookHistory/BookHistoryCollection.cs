@@ -1,6 +1,6 @@
 ﻿//#define LOCAL_DEBUG
 
-using NeeLaboratory.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.Linq;
 using NeeView.Collections.ObjectModel;
@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 namespace NeeView
 {
     [LocalDebug]
-    public partial class BookHistoryCollection : BindableBase
+    public partial class BookHistoryCollection : ObservableObject
     {
         static BookHistoryCollection() => Current = new BookHistoryCollection();
         public static BookHistoryCollection Current { get; }
@@ -81,7 +81,7 @@ namespace NeeView
         private void BookHistoryCollection_HistoryChanged(object? sender, BookMementoCollectionChangedArgs e)
         {
             SerialNumber++;
-            RaisePropertyChanged(nameof(Count));
+            OnPropertyChanged(nameof(Count));
         }
 
         private void SearchHistoryChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -101,7 +101,7 @@ namespace NeeView
             HistoryChanged?.Invoke(this, new BookMementoCollectionChangedArgs(BookMementoCollectionChangedType.Reset));
         }
 
-        public void Load(IEnumerable<BookHistory> items, IEnumerable<BookMemento> books)
+        public void Load(IEnumerable<BookHistoryMemento> items, IEnumerable<BookMemento> books)
         {
             lock (_lock)
             {
@@ -222,9 +222,9 @@ namespace NeeView
         }
 
         // 無効な履歴削除
-        public async ValueTask<int> RemoveUnlinkedAsync(CancellationToken token)
+        public async Task<int> RemoveUnlinkedAsync(CancellationToken token)
         {
-            LocalDebug.WriteLine($"RemoveUnlinked...");
+            Trace.WriteLine($"BookHistory.RemoveUnlinked...");
 
             var unlinked = new List<BookHistory>();
             foreach (var item in this.ToList())
@@ -241,7 +241,7 @@ namespace NeeView
                 HistoryChanged?.Invoke(this, new BookMementoCollectionChangedArgs(BookMementoCollectionChangedType.Remove, null, unlinked));
             }
 
-            LocalDebug.WriteLine($"RemoveUnlinked done.");
+            Trace.WriteLine($"BookHistory.RemoveUnlinked done.");
             return unlinked.Count;
         }
 
@@ -355,117 +355,17 @@ namespace NeeView
 
         #region Memento
 
-        /// <summary>
-        /// 履歴Memento
-        /// </summary>
-        [Memento]
-        public class Memento : BindableBase
-        {
-            public static string FormatName => Environment.SolutionName + ".History";
-
-            public FormatVersion? Format { get; set; }
-
-            public List<BookHistory> Items { get; set; }
-
-            public List<BookMemento> Books { get; set; }
-
-            [Obsolete]
-            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-            public Dictionary<string, FolderParameter.Memento>? Folders { get; set; }
-
-            public List<string>? BookshelfSearchHistory { get; set; }
-            public List<string>? BookmarkSearchHistory { get; set; }
-            public List<string>? BookHistorySearchHistory { get; set; }
-            public List<string>? PageListSearchHistory { get; set; }
-
-            #region Obsolete
-            [Obsolete(), Alternative(nameof(BookshelfSearchHistory), 40)] // ver.40
-            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-            public List<string>? SearchHistory { get; set; }
-            #endregion Obsolete
-
-            public Memento()
-            {
-                Format = new FormatVersion(FormatName);
-                Items = new List<BookHistory>();
-                Books = new List<BookMemento>();
-            }
-
-
-            public void Save(string path)
-            {
-                var json = JsonSerializer.SerializeToUtf8Bytes(this, UserSettingTools.GetSerializerOptions());
-                File.WriteAllBytes(path, json);
-            }
-
-            public static Memento Load(string path)
-            {
-                using var stream = File.OpenRead(path);
-                return Load(stream);
-            }
-
-            public static Memento Load(Stream stream)
-            {
-                var memento = JsonSerializer.Deserialize<Memento>(stream, UserSettingTools.GetSerializerOptions());
-                if (memento is null) throw new FormatException();
-                return memento.Validate();
-            }
-
-            // 合成
-            public void Merge(Memento? memento)
-            {
-                if (memento == null) return;
-
-                LocalDebug.WriteLine("HistoryMerge...");
-
-                if (Format != memento.Format)
-                {
-                    LocalDebug.WriteLine("HistoryMerge failed: Illegal format");
-                    return;
-                }
-
-                bool isDirty = false;
-                var itemMap = Items.ToDictionary(e => e.Path, e => e);
-                var bookMap = Books.ToDictionary(e => e.Path, e => e);
-                var importBookMap = memento.Books.ToDictionary(e => e.Path, e => e);
-
-                foreach (var item in memento.Items)
-                {
-                    if (itemMap.ContainsKey(item.Path))
-                    {
-                        if (itemMap[item.Path].LastAccessTime < item.LastAccessTime)
-                        {
-                            LocalDebug.WriteLine($"HistoryMerge: Update: {item.Path}");
-                            itemMap[item.Path] = item;
-                            bookMap[item.Path] = importBookMap[item.Path];
-                            isDirty = true;
-                        }
-                    }
-                    else
-                    {
-                        LocalDebug.WriteLine($"HistoryMerge: Add: {item.Path}");
-                        itemMap.Add(item.Path, item);
-                        bookMap.Add(item.Path, importBookMap[item.Path]);
-                        isDirty = true;
-                    }
-                }
-
-                if (isDirty)
-                {
-                    Items = Limit(itemMap.Values.OrderByDescending(e => e.LastAccessTime), Config.Current.History.LimitSize, Config.Current.History.LimitSpan).ToList();
-                    Books = bookMap.Values.ToList();
-                }
-            }
-        }
-
         // memento作成
-        public Memento CreateMemento()
+        public BookHistoryCollectionMemento CreateMemento()
         {
-            var memento = new Memento();
+            var memento = new BookHistoryCollectionMemento();
 
             // NOTE: 保存時は日時降順にする
-            memento.Items = Limit(this.Items.Reverse().Where(e => !e.Path.StartsWith(Temporary.Current.TempDirectory, StringComparison.Ordinal)), Config.Current.History.LimitSize, Config.Current.History.LimitSpan).ToList();
-            memento.Books = memento.Items.Select(e => e.Unit.Memento).ToList();
+            var items = Limit(this.Items.Reverse().Where(e => !e.Path.StartsWith(Temporary.Current.TempDirectory, StringComparison.Ordinal)), Config.Current.History.LimitSize, Config.Current.History.LimitSpan);
+
+            memento.Items = items
+                .Select(e => e.CreateMemento())
+                .ToList();
 
             if (Config.Current.History.IsKeepSearchHistory)
             {
@@ -479,9 +379,14 @@ namespace NeeView
         }
 
         // memento適用
-        public void Restore(Memento? memento, bool fromLoad)
+        public RestoreResult Restore(BookHistoryCollectionMemento? memento, bool fromLoad)
         {
-            if (memento == null) return;
+            if (memento == null)
+            {
+                return RestoreResult.None;
+            }
+
+            RestoreResult result = RestoreResult.None;
 
 #pragma warning disable CS0612 // 型またはメンバーが旧型式です
             this.BookshelfSearchHistory.Replace(memento.BookshelfSearchHistory ?? memento.SearchHistory);
@@ -490,24 +395,40 @@ namespace NeeView
             this.BookHistorySearchHistory.Replace(memento.BookHistorySearchHistory);
             this.PageListSearchHistory.Replace(memento.PageListSearchHistory);
 
-            this.Load(fromLoad ? Limit(memento.Items, Config.Current.History.LimitSize, Config.Current.History.LimitSpan) : memento.Items, memento.Books);
-
-#pragma warning disable CS0612 // 型またはメンバーが旧型式です
-            if (memento.Folders is not null)
+            if (memento.Items != null)
             {
-                // Folders.json の読み込みが先なのでここで上書きできる
-                FolderConfigCollection.Current.ClearAllFolderParameter();
-                foreach (var folder in memento.Folders)
-                {
-                    FolderConfigCollection.Current.SetFolderParameter(folder.Key, folder.Value);
-                }
-                SaveDataSync.Current.SaveHistory(true);
+                var items = fromLoad
+                    ? Limit(memento.Items, Config.Current.History.LimitSize, Config.Current.History.LimitSpan).ToList()
+                    : memento.Items;
+
+                var books = items.Select(e => BookMemento.ParseWithProperties(e.Path, e.Page, e.Props)).WhereNotNull();
+
+                this.Load(items, books);
+
+                result |= RestoreResult.RestoreHistory;
             }
-#pragma warning restore CS0612 // 型またはメンバーが旧型式です
+
+            if (memento.FoldersLegacy is not null)
+            {
+                FolderConfigCollection.Current.Restore(memento.FoldersLegacy);
+                result |= RestoreResult.RestoreFolderConfig;
+            }
+
+            return result;
+        }
+
+
+        [Flags]
+        public enum RestoreResult
+        {
+            None,
+            RestoreHistory = 1 << 0,
+            RestoreFolderConfig = 1 << 1,
         }
 
         // 履歴数制限
-        public static IEnumerable<BookHistory> Limit(IEnumerable<BookHistory> source, int limitSize, TimeSpan limitSpan)
+        public static IEnumerable<T> Limit<T>(IEnumerable<T> source, int limitSize, TimeSpan limitSpan)
+            where T : IBookHistory
         {
             // limit size
             var collection = limitSize == -1 ? source : source.Take(limitSize);
@@ -520,5 +441,109 @@ namespace NeeView
         }
 
         #endregion
+    }
+
+
+    /// <summary>
+    /// 履歴Memento
+    /// </summary>
+    [Memento]
+    [LocalDebug]
+    public partial class BookHistoryCollectionMemento : ObservableObject
+    {
+        public static string FormatName => Environment.SolutionName + ".History";
+
+        public FormatVersion? Format { get; set; }
+
+        public List<BookHistoryMemento> Items { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? BookshelfSearchHistory { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? BookmarkSearchHistory { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? BookHistorySearchHistory { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? PageListSearchHistory { get; set; }
+
+        #region Obsolete
+
+        [Obsolete, Alternative(nameof(BookshelfSearchHistory), 40)] // v40.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public List<string>? SearchHistory { get; set; }
+
+        [JsonPropertyName("Folders")] // v45.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public Dictionary<string, FolderParameterMemento>? FoldersLegacy { get; set; }
+
+        [Obsolete, Alternative(null, 46)] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public List<BookMemento>? Books { get; set; }
+
+        #endregion Obsolete
+
+        public BookHistoryCollectionMemento()
+        {
+            Format = new FormatVersion(FormatName);
+            Items = [];
+        }
+
+
+        public void Save(string path, string? backupFileName)
+        {
+            var json = JsonSerializer.SerializeToUtf8Bytes(this, UserSettingTools.GetSerializeOptions());
+            FileIO.WriteAllBytesDurable(path, json, backupFileName);
+        }
+
+        public static BookHistoryCollectionMemento Load(string path)
+        {
+            using var stream = FileIO.OpenReadShared(path);
+            return Load(stream);
+        }
+
+        public static BookHistoryCollectionMemento Load(Stream stream)
+        {
+            var memento = JsonSerializer.Deserialize<BookHistoryCollectionMemento>(stream, UserSettingTools.GetDeserializeOptions());
+            if (memento is null) throw new FormatException();
+            return memento.Validate();
+        }
+
+        // 合成
+        public void Merge(BookHistoryCollectionMemento? memento)
+        {
+            if (memento == null) return;
+
+            LocalDebug.WriteLine("HistoryMerge...");
+
+            bool isDirty = false;
+            var itemMap = Items.ToDictionary(e => e.Path, e => e);
+
+            foreach (var item in memento.Items)
+            {
+                if (itemMap.ContainsKey(item.Path))
+                {
+                    if (itemMap[item.Path].LastAccessTime < item.LastAccessTime)
+                    {
+                        LocalDebug.WriteLine($"HistoryMerge: Update: {item.Path}");
+                        itemMap[item.Path] = item;
+                        isDirty = true;
+                    }
+                }
+                else
+                {
+                    LocalDebug.WriteLine($"HistoryMerge: Add: {item.Path}");
+                    itemMap.Add(item.Path, item);
+                    isDirty = true;
+                }
+            }
+
+            if (isDirty)
+            {
+                Items = BookHistoryCollection.Limit(itemMap.Values.OrderByDescending(e => e.LastAccessTime), Config.Current.History.LimitSize, Config.Current.History.LimitSpan).ToList();
+            }
+        }
     }
 }

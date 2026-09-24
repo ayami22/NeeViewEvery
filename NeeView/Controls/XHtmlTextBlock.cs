@@ -129,7 +129,15 @@ namespace NeeView
 
         private static void Hyperlink_RequestNavigate(object sender, System.Windows.Navigation.RequestNavigateEventArgs e)
         {
-            ExternalProcess.Start(e.Uri.AbsoluteUri);
+            if (e.Uri.Scheme == "explorer")
+            {
+                ExternalProcess.OpenWithFileManager(e.Uri.LocalPath);
+            }
+            else
+            {
+                var path = e.Uri.Scheme == "file" ? e.Uri.LocalPath : e.Uri.AbsoluteUri;
+                ExternalProcess.Start(path);
+            }
             e.Handled = true;
         }
     }

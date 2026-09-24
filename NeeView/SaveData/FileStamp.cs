@@ -1,5 +1,4 @@
 ﻿using System;
-using System.IO;
 
 namespace NeeView
 {
@@ -26,7 +25,7 @@ namespace NeeView
 
         public static FileStamp Create(string path)
         {
-            var lastWriteTime = File.Exists(path) ? File.GetLastWriteTime(path) : default;
+            var lastWriteTime = FileIO.FileExists(path) ? FileIO.GetLastWriteTime(path) : default;
             return new FileStamp(path, lastWriteTime);
         }
 

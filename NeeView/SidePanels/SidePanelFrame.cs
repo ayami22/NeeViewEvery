@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeView.Windows;
 using System;
 using System.Diagnostics;
 using System.Windows.Input;
@@ -8,24 +9,25 @@ namespace NeeView
     public class VisibleAtOnceRequestEventArgs : EventArgs
     {
         public VisibleAtOnceRequestEventArgs(string key)
-            : this(key, true)
+            : this(key, StateRequest.Enable)
         {
         }
 
-        public VisibleAtOnceRequestEventArgs(string key, bool isVisible)
+        public VisibleAtOnceRequestEventArgs(string key, StateRequest state)
         {
             Key = key;
-            IsVisible = isVisible;
+            State = state;
         }
 
         public string Key { get; init; }
-        public bool IsVisible { get; init; }
+        public StateRequest State { get; init; }
     }
+
 
     /// <summary>
     /// NeeView用 サイドパネル管理
     /// </summary>
-    public class SidePanelFrame : BindableBase
+    public class SidePanelFrame : ObservableObject
     {
         static SidePanelFrame() => Current = new SidePanelFrame();
         public static SidePanelFrame Current { get; }
@@ -49,7 +51,7 @@ namespace NeeView
         public bool IsVisibleLocked
         {
             get { return _isVisibleLocked; }
-            set { if (_isVisibleLocked != value) { _isVisibleLocked = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _isVisibleLocked, value); }
         }
 
 
@@ -69,25 +71,30 @@ namespace NeeView
 
         public void RaisePanelPropertyChanged()
         {
-            RaisePropertyChanged(nameof(IsVisibleFolderList));
-            RaisePropertyChanged(nameof(IsVisibleHistoryList));
-            RaisePropertyChanged(nameof(IsVisibleBookmarkList));
-            RaisePropertyChanged(nameof(IsVisiblePageList));
-            RaisePropertyChanged(nameof(IsVisibleFileInfo));
-            RaisePropertyChanged(nameof(IsVisibleEffectInfo));
-            RaisePropertyChanged(nameof(IsVisibleNavigator));
-            RaisePropertyChanged(nameof(IsVisiblePlaylist));
+            OnPropertyChanged(nameof(IsVisibleFolderList));
+            OnPropertyChanged(nameof(IsVisibleHistoryList));
+            OnPropertyChanged(nameof(IsVisibleBookmarkList));
+            OnPropertyChanged(nameof(IsVisiblePageList));
+            OnPropertyChanged(nameof(IsVisibleFileInfo));
+            OnPropertyChanged(nameof(IsVisibleEffectInfo));
+            OnPropertyChanged(nameof(IsVisibleNavigator));
+            OnPropertyChanged(nameof(IsVisiblePlaylist));
         }
 
 
         public void VisibleAtOnce(string key, bool isVisible = true)
         {
-            VisibleAtOnceRequest?.Invoke(this, new VisibleAtOnceRequestEventArgs(key, isVisible));
+            VisibleAtOnceRequest?.Invoke(this, new VisibleAtOnceRequestEventArgs(key, isVisible ? StateRequest.Enable : StateRequest.Disable));
         }
 
         private static bool IsVisiblePanel(string key)
         {
             return CustomLayoutPanelManager.Current.IsPanelSelected(key);
+        }
+
+        private bool GetVisiblePanel(string key, bool byMenu)
+        {
+            return byMenu ? CustomLayoutPanelManager.Current.IsPanelSelected(key) : CustomLayoutPanelManager.Current.IsPanelVisible(key);
         }
 
         private void SetVisiblePanel(string key, bool isVisible, bool isFocus = true)
@@ -112,6 +119,11 @@ namespace NeeView
             set { SetVisiblePanel(nameof(FileInformationPanel), value); }
         }
 
+        public bool GetVisibleFileInfo(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(FileInformationPanel), byMenu);
+        }
+
         // TODO: flushって？
         public void SetVisibleFileInfo(bool isVisible, bool flush)
         {
@@ -130,6 +142,11 @@ namespace NeeView
         {
             get { return IsVisiblePanel(nameof(ImageEffectPanel)); }
             set { SetVisiblePanel(nameof(ImageEffectPanel), value); }
+        }
+
+        public bool GetVisibleEffectInfo(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(ImageEffectPanel), byMenu);
         }
 
         public void SetVisibleEffectInfo(bool isVisible, bool flush)
@@ -151,6 +168,11 @@ namespace NeeView
             set { SetVisiblePanel(nameof(NavigatePanel), value); }
         }
 
+        public bool GetVisibleNavigator(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(NavigatePanel), byMenu);
+        }
+
         public void SetVisibleNavigator(bool isVisible, bool flush)
         {
             SetVisiblePanel(nameof(NavigatePanel), isVisible);
@@ -167,6 +189,11 @@ namespace NeeView
         {
             get { return IsVisiblePanel(nameof(FolderPanel)); }
             set { SetVisiblePanel(nameof(FolderPanel), value); }
+        }
+
+        public bool GetVisibleFolderList(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(FolderPanel), byMenu);
         }
 
         public void SetVisibleFolderList(bool isVisible, bool flush, bool isFocus)
@@ -187,6 +214,11 @@ namespace NeeView
             set { SetVisiblePanel(nameof(PageListPanel), value); }
         }
 
+        public bool GetVisiblePageList(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(PageListPanel), byMenu);
+        }
+
         public void SetVisiblePageList(bool isVisible, bool flush, bool isFocus)
         {
             SetVisiblePanel(nameof(PageListPanel), isVisible, isFocus);
@@ -203,6 +235,11 @@ namespace NeeView
         {
             get { return IsVisiblePanel(nameof(HistoryPanel)); }
             set { SetVisiblePanel(nameof(HistoryPanel), value); }
+        }
+
+        public bool GetVisibleHistoryList(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(HistoryPanel), byMenu);
         }
 
         public void SetVisibleHistoryList(bool isVisible, bool flush, bool isFocus)
@@ -223,6 +260,11 @@ namespace NeeView
             set { SetVisiblePanel(nameof(BookmarkPanel), value); }
         }
 
+        public bool GetVisibleBookmarkList(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(BookmarkPanel), byMenu);
+        }
+
         public void SetVisibleBookmarkList(bool isVisible, bool flush, bool isFocus)
         {
             SetVisiblePanel(nameof(BookmarkPanel), isVisible, isFocus);
@@ -238,6 +280,11 @@ namespace NeeView
         {
             get { return IsVisiblePanel(nameof(PlaylistPanel)); }
             set { SetVisiblePanel(nameof(PlaylistPanel), value); }
+        }
+
+        public bool GetVisiblePlaylist(bool byMenu)
+        {
+            return GetVisiblePanel(nameof(PlaylistPanel), byMenu);
         }
 
         public void SetVisiblePlaylist(bool isVisible, bool flush)

@@ -1,12 +1,17 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.IO.Search;
 using NeeView.Collections;
+using NeeView.Collections.Generic;
 using NeeView.Properties;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 
 namespace NeeView
 {
@@ -27,6 +32,7 @@ namespace NeeView
         PlaylistMember = (1 << 10),
         ReparsePoint = (1 << 11),
         Unlinked = (1 << 12),
+        Parent = (1 << 13),
     }
 
     /// <summary>
@@ -47,6 +53,7 @@ namespace NeeView
     public enum FolderItemType
     {
         Empty,
+        ParentDirectory,
         Directory,
         DirectoryShortcut,
         Playlist,
@@ -55,11 +62,27 @@ namespace NeeView
         FileShortcut,
     }
 
+    public static class FolderItemTypeExtensions
+    {
+        public static int ConstOrder(this FolderItemType type)
+        {
+            return type switch
+            {
+                FolderItemType.Empty
+                    => 0,
+                FolderItemType.ParentDirectory
+                    => 1,
+                _
+                    => 2,
+            };
+        }
+    }
+
     /// <summary>
     /// フォルダー情報
     /// フォルダーリストの１項目の情報 
     /// </summary>
-    public abstract class FolderItem : BindableBase, IHasPage, IHasName, IRenameable, ISearchItem, IPendingItem
+    public abstract partial class FolderItem : ObservableObject, IHasPage, IHasName, IRenameable, ISearchItem, IPendingItem
     {
         private readonly bool _isOverlayEnabled;
 
@@ -113,8 +136,8 @@ namespace NeeView
             {
                 if (SetProperty(ref _name, value))
                 {
-                    RaisePropertyChanged(nameof(DisplayName));
-                    RaisePropertyChanged(nameof(Detail));
+                    OnPropertyChanged(nameof(DisplayName));
+                    OnPropertyChanged(nameof(Detail));
                 }
             }
         }
@@ -139,7 +162,7 @@ namespace NeeView
                 {
                     _targetPath = value;
                     _entityPath = _targetPath.ResolvePath();
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -158,16 +181,13 @@ namespace NeeView
         // 最終更新日
         public DateTime LastWriteTime { get; set; }
 
-        // 登録日時
-        public DateTime EntryTime { get; set; }
-
         // ファイルサイズ
         public long Length { get; set; }
 
         /// <summary>
         /// 編集可能
         /// </summary>
-        public bool IsEditable => (this.Attributes & (FolderItemAttribute.Empty | FolderItemAttribute.Drive | FolderItemAttribute.ArchiveEntry | FolderItemAttribute.ReadOnly | FolderItemAttribute.System)) == 0;
+        public bool IsEditable => (this.Attributes & (FolderItemAttribute.Empty | FolderItemAttribute.Parent | FolderItemAttribute.Drive | FolderItemAttribute.ArchiveEntry | FolderItemAttribute.ReadOnly | FolderItemAttribute.System)) == 0;
 
         /// <summary>
         /// アクセス可能？(ドライブの準備ができているか)
@@ -180,7 +200,9 @@ namespace NeeView
                 if (SetProperty(ref _isReady, value))
                 {
                     UpdateOverlay();
-                    RaisePropertyChanged(nameof(IconOverlay));
+                    OnPropertyChanged(nameof(IconOverlay));
+
+                    UpdateTags();
                 }
             }
         }
@@ -192,7 +214,7 @@ namespace NeeView
         public bool IsRecursive
         {
             get { return _isRecursive; }
-            set { if (_isRecursive != value) { _isRecursive = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _isRecursive, value); }
         }
 
 
@@ -209,29 +231,43 @@ namespace NeeView
             }
         }
 
+        [ObservableProperty]
+        public partial List<TagItem>? Tags { get; private set; }
+
         public string? TargetPlace { get; set; }
 
         public string? Detail
         {
             get
             {
-                var s = new StringBuilder();
-                if (TargetPlace is not null)
+                if (Type == FolderItemType.Empty)
                 {
-                    s.AppendLine(TargetPlace);
+                    return null;
                 }
-                s.Append(Name);
-                if (LastWriteTime != default)
+                else if (Type == FolderItemType.ParentDirectory)
                 {
-                    s.AppendLine();
-                    s.Append(LastWriteTime.ToString());
+                    return TargetPath.SimplePath;
                 }
-                if (Length >= 0)
+                else
                 {
-                    s.AppendLine();
-                    s.Append($"{Length / 1024:N0} KB");
+                    var s = new StringBuilder();
+                    if (TargetPlace is not null)
+                    {
+                        s.AppendLine(TargetPlace);
+                    }
+                    s.Append(Name);
+                    if (LastWriteTime != default)
+                    {
+                        s.AppendLine();
+                        s.Append(LastWriteTime.ToString());
+                    }
+                    if (Length >= 0)
+                    {
+                        s.AppendLine();
+                        s.Append($"{Length / 1024:N0} KB");
+                    }
+                    return s.ToString();
                 }
-                return s.ToString();
             }
         }
 
@@ -278,9 +314,10 @@ namespace NeeView
         // TODO: IHasPageなのに nullを返すのはおかしいのでダミーで対応？
         public virtual Page? GetPage() => null;
 
-
+        public bool IsSystem() => (Attributes & FolderItemAttribute.System) == FolderItemAttribute.System;
         public bool IsDrive() => (Attributes & FolderItemAttribute.Drive) == FolderItemAttribute.Drive;
         public bool IsEmpty() => (Attributes & FolderItemAttribute.Empty) == FolderItemAttribute.Empty;
+        public bool IsParent() => (Attributes & FolderItemAttribute.Parent) == FolderItemAttribute.Empty;
         public bool IsDisable() => IsDirectory && !IsReady;
         public bool IsBookmark() => (Attributes & FolderItemAttribute.Bookmark) == FolderItemAttribute.Bookmark;
         public bool IsFileSystem() => (Attributes & (FolderItemAttribute.System | FolderItemAttribute.Bookmark | FolderItemAttribute.QuickAccess | FolderItemAttribute.Empty | FolderItemAttribute.None)) == 0;
@@ -295,7 +332,7 @@ namespace NeeView
         public bool IsHideExtension() => IsShortcut || IsPlaylist;
 
         // サムネイル変更可能
-        public bool CanThumbnail() => !IsEmpty() && !IsDrive() && !IsBookmark();
+        public bool CanThumbnail() => !IsSystem() && !IsDrive() && !IsBookmark();
 
         /// <summary>
         /// ターゲットパスと名前の設定
@@ -336,11 +373,35 @@ namespace NeeView
             }
         }
 
+        public void UpdateTags()
+        {
+            if (this is BookmarkFolderFolderItem item)
+            {
+                Tags = new List<TagItem>() { new TagItem(item.BookmarkNode, null) };
+                return;
+            }
+
+            if (!IsFileSystem())
+            {
+                Tags = null;
+                return;
+            }
+
+            var entries = BookmarkCollection.Current.Collect(EntityPath.SimplePath);
+            Tags = entries
+                .Where(e => e is not null && e.Parent != null &&  e.Parent != BookmarkCollection.Current.Items)
+                .Distinct()
+                .Select(e => new TagItem(e.Parent!, e))
+                .ToList();
+        }
+
         // アイコンオーバーレイの変更を通知
         public void NotifyIconOverlayChanged()
         {
             UpdateOverlay();
-            RaisePropertyChanged(nameof(IconOverlay));
+            OnPropertyChanged(nameof(IconOverlay));
+
+            UpdateTags();
         }
 
         /// <summary>
@@ -405,9 +466,9 @@ namespace NeeView
             return false;
         }
 
-        public virtual ValueTask<bool> RenameAsync(string name)
+        public virtual Task<bool> RenameAsync(string name)
         {
-            return ValueTask.FromResult(false);
+            return Task.FromResult(false);
         }
 
         protected virtual void OnRenamed()
@@ -417,13 +478,13 @@ namespace NeeView
         public void IncrementPendingCount()
         {
             Interlocked.Increment(ref _pendingCount);
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         public void DecrementPendingCount()
         {
             Interlocked.Decrement(ref _pendingCount);
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         public virtual void ClearThumbnailCache()
@@ -507,7 +568,7 @@ namespace NeeView
             return false;
         }
 
-        public override async ValueTask<bool> RenameAsync(string name)
+        public override async Task<bool> RenameAsync(string name)
         {
             if (!CanRename()) return false;
 
@@ -531,7 +592,7 @@ namespace NeeView
                 _archivePage = CreateArchivePage(TargetPath.SimplePath);
                 _archivePage?.Thumbnail.Initialize(oldArchivePage.Thumbnail);
                 DisposeArchivePage(oldArchivePage);
-                RaisePropertyChanged(nameof(Thumbnail));
+                OnPropertyChanged(nameof(Thumbnail));
             }
         }
 
@@ -591,7 +652,7 @@ namespace NeeView
         {
             if (!IsFileSystem() && IsDirectory) return null;
 
-            string GetLastWriteTimeString() => (LastWriteTime != default ? LastWriteTime.ToFormatString() + "   " : "");
+            string GetLastWriteTimeString() => (LastWriteTime != default ? LastWriteTime.ToFormatString() + "  " : "");
 
             var note = order switch
             {
@@ -635,5 +696,44 @@ namespace NeeView
         }
 
         public override IThumbnail Thumbnail => _thumbnail;
+    }
+
+
+    public class TagItem : ITagItem
+    {
+        private readonly TreeListNode<IBookmarkEntry> _node;
+        private readonly TreeListNode<IBookmarkEntry>? _selectedItem;
+
+        public TagItem(TreeListNode<IBookmarkEntry> node, TreeListNode<IBookmarkEntry>? selectedItem)
+        {
+            Debug.Assert(selectedItem is null || selectedItem.Parent == node);
+
+            _node = node;
+            _selectedItem = selectedItem;
+        }
+
+
+
+        public TreeListNode<IBookmarkEntry> Node => _node;
+        public TreeListNode<IBookmarkEntry>? SelectedItem => _selectedItem;
+
+        public string Name => _node?.Name ?? "";
+
+        public Brush? Background => GetBackground();
+
+        public override string? ToString()
+        {
+            return Name ?? base.ToString();
+        }
+
+        public Brush? GetBackground()
+        {
+            if (_node.Value is BookmarkFolder { Color: var color } && color is not null)
+            {
+                return new SolidColorBrush(color.Value);
+            }
+
+            return null;
+        }
     }
 }

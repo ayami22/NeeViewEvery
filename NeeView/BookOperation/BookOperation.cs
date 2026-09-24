@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeView.PageFrames;
 using System;
@@ -14,7 +14,7 @@ namespace NeeView
     /// <summary>
     /// 本の操作
     /// </summary>
-    public partial class BookOperation : BindableBase
+    public partial class BookOperation : ObservableObject
     {
         // System Object
         static BookOperation() => Current = new BookOperation();
@@ -93,8 +93,8 @@ namespace NeeView
             _playlist.SetSource(CreatePlaylistController(_box));
             _terminator.SetSource(CreatePageTerminator(_box));
 
-            RaisePropertyChanged(nameof(Book));
-            RaisePropertyChanged(nameof(Address));
+            OnPropertyChanged(nameof(Book));
+            OnPropertyChanged(nameof(Address));
         }
 
         private BookPageTerminator? CreatePageTerminator(PageFrameBox? box)
@@ -231,6 +231,15 @@ namespace NeeView
             MediaPlayerOperator.CurrentMediaOperator?.TogglePlay();
         }
 
+        /// <summary>
+        /// 動画位置移動
+        /// </summary>
+        /// <param name="delta"></param>
+        public void MoveMediaPosition(double delta)
+        {
+            MediaPlayerOperator.CurrentMediaOperator?.AddPosition(TimeSpan.FromSeconds(delta));
+        }
+
         #endregion
 
         #region BookCommand : 下位ブックに移動
@@ -257,7 +266,7 @@ namespace NeeView
         /// <summary>
         /// 表示ページ読み込み完了まで待機
         /// </summary>
-        public async ValueTask WaitAsync(CancellationToken token)
+        public async Task WaitAsync(CancellationToken token)
         {
             await _presenter.WaitForViewPageStableAsync(token);
         }

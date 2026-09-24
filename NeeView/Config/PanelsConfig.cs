@@ -1,32 +1,33 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Runtime.LayoutPanel;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
-using System.Windows;
 
 namespace NeeView
 {
-    public class PanelsConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PanelsConfig : ObservableObject
     {
-        private bool _isHideLeftPanel;
-        private bool _isHideRightPanel;
-        private bool _isSideBarEnabled = true;
-        private double _opacity = 1.0;
-        private bool _isHideLeftPanelInAutoHideMode = true;
-        private bool _isHideRightPanelInAutoHideMode = true;
-        private bool _isDecoratePlace = true;
-        private bool _openWithDoubleClick;
-        private bool _isLeftRightKeyEnabled;
-        private bool _isManipulationBoundaryFeedbackEnabled;
-        private double _mouseWheelSpeedRate = 1.0;
-        private double _leftPanelWidth = 300.0;
-        private double _rightPanelWidth = 300.0;
-        private bool _isLimitPanelWidth;
-        private bool? _isVisibleItemsCount;
-        private bool _isTextSearchEnabled;
-        private double _conflictTopMargin = 32.0;
-        private double _conflictBottomMargin = 20.0;
+        [DefaultEquality] private bool _isHideLeftPanel;
+        [DefaultEquality] private bool _isHideRightPanel;
+        [DefaultEquality] private bool _isSideBarEnabled = true;
+        [DefaultEquality] private double _opacity = 1.0;
+        [DefaultEquality] private bool _isHideLeftPanelInAutoHideMode = true;
+        [DefaultEquality] private bool _isHideRightPanelInAutoHideMode = true;
+        [DefaultEquality] private bool _isDecoratePlace = true;
+        [DefaultEquality] private bool _openWithDoubleClick;
+        [DefaultEquality] private bool _isLeftRightKeyEnabled;
+        [DefaultEquality] private bool _isManipulationBoundaryFeedbackEnabled;
+        [DefaultEquality] private double _mouseWheelSpeedRate = 1.0;
+        [DefaultEquality] private double _leftPanelWidth = 300.0;
+        [DefaultEquality] private double _rightPanelWidth = 300.0;
+        [DefaultEquality] private bool _isLimitPanelWidth;
+        [DefaultEquality] private bool? _isVisibleItemsCount;
+        [DefaultEquality] private bool _isTextSearchEnabled;
+        [DefaultEquality] private double _conflictTopMargin = 32.0;
+        [DefaultEquality] private double _conflictBottomMargin = 20.0;
 
 
         /// <summary>
@@ -86,7 +87,7 @@ namespace NeeView
         public double Opacity
         {
             get { return _opacity; }
-            set { SetProperty(ref _opacity, value); }
+            set { SetProperty(ref _opacity, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -130,19 +131,13 @@ namespace NeeView
         }
 
         /// <summary>
-        /// サムネイルリストのマウスホイール速度倍率
+        /// フィルムストリップのマウスホイール速度倍率
         /// </summary>
         [PropertyRange(0.1, 2.0, TickFrequency = 0.1, Format = "× {0:0.0}")]
         public double MouseWheelSpeedRate
         {
             get { return _mouseWheelSpeedRate; }
-            set
-            {
-                if (SetProperty(ref _mouseWheelSpeedRate, Math.Max(value, 0.1)))
-                {
-                    RaisePropertyChanged(nameof(MouseWheelDelta));
-                }
-            }
+            set { SetProperty(ref _mouseWheelSpeedRate, AppMath.Round(Math.Max(value, 0.1))); }
         }
 
         /// <summary>
@@ -166,45 +161,42 @@ namespace NeeView
         public double ConflictTopMargin
         {
             get { return _conflictTopMargin; }
-            set { SetProperty(ref _conflictTopMargin, Math.Max(value, 0.0)); }
+            set { SetProperty(ref _conflictTopMargin, AppMath.Round(Math.Max(value, 0.0))); }
         }
 
         [PropertyMember]
         public double ConflictBottomMargin
         {
             get { return _conflictBottomMargin; }
-            set { SetProperty(ref _conflictBottomMargin, Math.Max(value, 0.0)); }
+            set { SetProperty(ref _conflictBottomMargin, AppMath.Round(Math.Max(value, 0.0))); }
         }
 
 
         [PropertyMapLabel("Word.StyleList")]
-        public PanelListItemProfile NormalItemProfile { get; set; } = PanelListItemProfile.DefaultNormalItemProfile.Clone();
+        [DefaultEquality]
+        public NormalItemProfile NormalItemProfile { get; set; } = new();
 
         [PropertyMapLabel("Word.StyleContent")]
-        public PanelListItemProfile ContentItemProfile { get; set; } = PanelListItemProfile.DefaultContentItemProfile.Clone();
+        [DefaultEquality]
+        public ContentItemProfile ContentItemProfile { get; set; } = new();
 
         [PropertyMapLabel("Word.StyleBanner")]
-        public PanelListItemProfile BannerItemProfile { get; set; } = PanelListItemProfile.DefaultBannerItemProfile.Clone();
+        [DefaultEquality]
+        public BannerItemProfile BannerItemProfile { get; set; } = new();
 
         [PropertyMapLabel("Word.StyleThumbnail")]
-        public PanelListItemProfile ThumbnailItemProfile { get; set; } = PanelListItemProfile.DefaultThumbnailItemProfile.Clone();
+        [DefaultEquality]
+        public ThumbnailItemProfile ThumbnailItemProfile { get; set; } = new();
 
 
         #region HiddenParameters
 
         [PropertyMapIgnore]
         [ObjectMergeIgnore]
-        public double MouseWheelDelta
-        {
-            get => MouseWheelSpeedRate * SystemParameters.ScrollHeight * SystemParameters.WheelScrollLines;
-        }
-
-        [PropertyMapIgnore]
-        [ObjectMergeIgnore]
         public double LeftPanelWidth
         {
             get { return _leftPanelWidth; }
-            set { SetProperty(ref _leftPanelWidth, value); }
+            set { SetProperty(ref _leftPanelWidth, AppMath.Round(value)); }
         }
 
         [PropertyMapIgnore]
@@ -212,13 +204,14 @@ namespace NeeView
         public double RightPanelWidth
         {
             get { return _rightPanelWidth; }
-            set { SetProperty(ref _rightPanelWidth, value); }
+            set { SetProperty(ref _rightPanelWidth, AppMath.Round(value)); }
         }
 
         // ver 38
         [PropertyMapIgnore]
         [ObjectMergeReferenceCopy]
-        public LayoutPanelManager.Memento? Layout { get; set; }
+        [DefaultEquality]
+        public LayoutPanelManagerMemento? Layout { get; set; }
 
         #endregion HiddenParameters
 

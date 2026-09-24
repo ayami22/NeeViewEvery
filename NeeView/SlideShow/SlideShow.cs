@@ -1,10 +1,10 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
-using NeeView.Properties;
 using System;
-using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Timers;
 
@@ -14,19 +14,20 @@ namespace NeeView
     /// スライドショー管理
     /// </summary>
     [LocalDebug]
-    public partial class SlideShow : BindableBase, IDisposable
+    public partial class SlideShow : ObservableObject, IDisposable
     {
         static SlideShow() => Current = new SlideShow();
         public static SlideShow Current { get; }
 
         private readonly Timer _timer;
 
-        private bool _isPlayingSlideShow;
-        private bool _isPlayingSlideShowMemento;
+        private bool _isPlaying;
+        private bool _isPause;
         private readonly DisposableCollection _disposables = new();
-        private bool _isMoving;
         private int _startTickCount;
         private int _count;
+        private MediaPlayerOperator? _mediaPlayer;
+        private readonly System.Threading.Lock _lock = new();
 
 
         private SlideShow()
@@ -36,11 +37,12 @@ namespace NeeView
             _timer.AutoReset = true;
             _timer.Elapsed += Timer_Tick;
 
-            _disposables.Add(Config.Current.SlideShow.SubscribePropertyChanged(nameof(SlideShowConfig.SlideShowInterval), SlideShowConfig_SlideShowIntervalPropertyChanged));
-
             _disposables.Add(BookOperation.Current.SubscribeBookChanged(BookOperation_BookChanged));
 
             _disposables.Add(PageFrameBoxPresenter.Current.SubscribeViewPageChanged(PageFrameBoxPresenter_ViewPageChanged));
+
+            _disposables.Add(Config.Current.SlideShow.SubscribePropertyChanged(nameof(SlideShowConfig.IsAutoScroll),
+                (s, e) => OnPropertyChanged(nameof(IsPlayingAutoScroll))));
 
             // アプリ終了前の開放予約
             ApplicationDisposer.Current.Add(this);
@@ -54,17 +56,22 @@ namespace NeeView
         /// <summary>
         /// スライドショー再生状態
         /// </summary>
-        public bool IsPlayingSlideShow
+        public bool IsPlaying
         {
-            get { return _isPlayingSlideShow; }
+            get { return _isPlaying; }
             set
             {
                 if (_disposedValue) return;
 
-                if (_isPlayingSlideShow != value)
+                if (value)
                 {
-                    _isPlayingSlideShow = value;
-                    if (_isPlayingSlideShow)
+                    _isPause = false;
+                }
+
+                if (_isPlaying != value)
+                {
+                    _isPlaying = value;
+                    if (_isPlaying)
                     {
                         StartTimer();
                     }
@@ -72,31 +79,39 @@ namespace NeeView
                     {
                         StopTimer();
                     }
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsPlayingAutoScroll));
                 }
             }
         }
 
+        public bool IsPlayingAutoScroll => _isPlaying && Config.Current.SlideShow.IsAutoScroll;
 
-        private void SlideShowConfig_SlideShowIntervalPropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            ResetTimer();
-        }
+        public double Interval => _isPlaying ? _timer.Interval : Config.Current.SlideShow.SlideShowInterval * 1000.0;
+
 
         private void PageFrameBoxPresenter_ViewPageChanged(object? sender, ViewPageChangedEventArgs e)
         {
+            if (!_isPlaying) return;
+
             if (!Config.Current.SlideShow.IsPrioritizeTime)
             {
                 LocalDebug.WriteLine($"ViewPageChanged: {string.Join(",", e.Pages.Select(e => e.Index.ToString()))}");
                 ResetTimer();
             }
+            else
+            {
+                Debug.Assert(_mediaPlayer is null);
+            }
         }
 
         private void BookOperation_BookChanged(object? sender, BookChangedEventArgs e)
         {
+            if (!_isPlaying) return;
+
             if (e.Book is null)
             {
-                IsPlayingSlideShow = false;
+                Stop();
             }
             else if (!Config.Current.SlideShow.IsPrioritizeTime)
             {
@@ -104,45 +119,41 @@ namespace NeeView
             }
         }
 
+        public void SetPlaying(bool isPlaying)
+        {
+            IsPlaying = isPlaying;
+        }
+
         public void Play()
         {
-            IsPlayingSlideShow = true;
+            IsPlaying = true;
         }
 
         public void Stop()
         {
-            IsPlayingSlideShow = false;
-        }
-
-        /// <summary>
-        /// スライドショー再生/停止切り替え
-        /// </summary>
-        public void TogglePlayingSlideShow()
-        {
-            if (_disposedValue) return;
-
-            this.IsPlayingSlideShow = !this.IsPlayingSlideShow;
+            IsPlaying = false;
         }
 
         /// <summary>
         /// 一時停止
         /// </summary>
-        public void PauseSlideShow()
+        public void Suspend()
         {
             if (_disposedValue) return;
 
-            _isPlayingSlideShowMemento = IsPlayingSlideShow;
-            IsPlayingSlideShow = false;
+            _isPause = true;
+            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlaying, 0.0));
         }
 
         /// <summary>
         /// 再開
         /// </summary>
-        public void ResumeSlideShow()
+        public void Resume()
         {
             if (_disposedValue) return;
 
-            IsPlayingSlideShow = _isPlayingSlideShowMemento;
+            ResetTimer();
+            _isPause = false;
         }
 
         private void UpdateTimerInterval()
@@ -172,7 +183,7 @@ namespace NeeView
 
             ResetTimerInner();
             _timer.Start();
-            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlayingSlideShow, _timer.Interval));
+            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlaying, _timer.Interval));
         }
 
         /// <summary>
@@ -180,6 +191,10 @@ namespace NeeView
         /// </summary>
         private void StopTimer()
         {
+            ResetWaitAnimation();
+
+            AppDispatcher.BeginInvoke(CancelScroll);
+
             _timer.Stop();
             Played?.Invoke(this, new SlideShowPlayedEventArgs(false, 0.0));
         }
@@ -190,10 +205,12 @@ namespace NeeView
         public void ResetTimer()
         {
             if (_disposedValue) return;
-            if (!_timer.Enabled) return;
 
+            ResetWaitAnimation();
+
+            if (!_timer.Enabled) return;
             ResetTimerInner();
-            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlayingSlideShow, _timer.Interval));
+            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlaying, _timer.Interval));
         }
 
         /// <summary>
@@ -213,36 +230,87 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
+            if (_isPause)
+            {
+                return;
+            }
+
+            if (_mediaPlayer is not null)
+            {
+                LocalDebug.WriteLine("Wait Media EOF...");
+                return;
+            }
+
+            var player = MediaPlayerOperator.PageMediaOperator;
+            if (player is not null
+                && Config.Current.SlideShow.IsWaitAnimation && !Config.Current.SlideShow.IsPrioritizeTime
+                && player.IsEndOfStreamCountEnabled && player.EndOfStreamCount == 0)
+            {
+                SetWaitAnimation(player);
+            }
+            else
+            {
+                MoveNext();
+            }
+        }
+
+        private void SetWaitAnimation(MediaPlayerOperator mediaPlayer)
+        {
+            ResetWaitAnimation();
+
+            lock (_lock)
+            {
+                _mediaPlayer = mediaPlayer;
+                _mediaPlayer.MediaEndOfStreamReached += MediaPlayer_MediaEndOfStreamReached;
+            }
+        }
+
+        private void ResetWaitAnimation()
+        {
+            if (_mediaPlayer is null) return;
+
+            lock (_lock)
+            {
+                _mediaPlayer.MediaEndOfStreamReached -= MediaPlayer_MediaEndOfStreamReached;
+                _mediaPlayer = null;
+            }
+        }
+
+        private void MediaPlayer_MediaEndOfStreamReached(object? sender, EventArgs e)
+        {
+            ResetWaitAnimation();
+            MoveNext();
+        }
+
+        private void MoveNext()
+        {
             AppDispatcher.BeginInvoke(() =>
             {
-                // ページ移動
-                try
+                var command = CommandTable.Current.GetElement(Config.Current.SlideShow.NextPageCommandName);
+                if (command == CommandElement.None)
                 {
-                    _isMoving = true;
-                    BookOperation.Current.Control.MoveNext(sender);
+                    Config.Current.SlideShow.ResetNextPageCommandName();
+                    command = CommandTable.Current.GetElement(Config.Current.SlideShow.NextPageCommandName);
                 }
-                finally
+
+                if (command.CanExecute(this, CommandArgs.Empty, false))
                 {
-                    _isMoving = false;
+                    command.Execute(this, CommandArgs.Empty, false);
                 }
             });
 
             _count++;
             UpdateTimerInterval();
-            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlayingSlideShow, _timer.Interval));
+            Played?.Invoke(this, new SlideShowPlayedEventArgs(_isPlaying, _timer.Interval));
         }
 
-        /// <summary>
-        /// ページ終端挙動
-        /// </summary>
-        public void PageEndAction()
+        public void CancelScroll()
         {
-            if (_isMoving)
-            {
-                Stop();
-                InfoMessage.Current.SetMessage(InfoMessageType.Notify, TextResources.GetString("ToggleSlideShowCommand.Off"));
-            }
+            if (_disposedValue) return;
+
+            PageFrameBoxPresenter.Current.CancelScroll();
         }
+
 
         #region IDisposable Support
         private bool _disposedValue = false;

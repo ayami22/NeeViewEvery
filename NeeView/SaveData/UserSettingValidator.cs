@@ -1,4 +1,5 @@
 ﻿using NeeView.Runtime.LayoutPanel;
+using NeeView.StringTemplate;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -18,17 +19,14 @@ namespace NeeView
         {
             if (self is null) throw new ArgumentNullException(nameof(self));
             if (self.Format is null) throw new FormatException("UserSetting.Format must not be null.");
-            if (self.Config is null) throw new FormatException("UserSetting.Config must not be null.");
-            if (self.Commands is null) throw new FormatException("UserSetting.Commands must not be null.");
+
+            if (self.Config is null)
+            {
+                self.Config = new();
+            }
 
             // 読み込まれた設定フラグを立てる
             self.Config.System.IsLoadedSettings = true;
-
-            // 画像拡張子初期化
-            if (self.Config.Image.Standard.SupportFileTypes is null)
-            {
-                self.Config.Image.Standard.SupportFileTypes = PictureFileExtensionTools.CreateDefaultSupportedFileTypes(self.Config.Image.Standard.UseWicInformation);
-            }
 
 #if !DEBUG
             // 現在のバージョンであればチェック不要
@@ -108,10 +106,12 @@ namespace NeeView
                 if (self.Commands != null)
                 {
                     // メインビューウィンドウ切り替えコマンドにショートカットキーF12を設定
-                    var gestureF12 = new KeyGestureSource(Key.F12);
-                    if (self.Commands.TryGetValue("ToggleMainViewFloating", out var toggleMainViewFloating) && toggleMainViewFloating.ShortCutKey.IsEmpty && !self.Commands.Any(e => e.Value.ShortCutKey.Gestures.Contains(gestureF12)))
+                    var gestureF12 = "F12";
+                    if (self.Commands.TryGetValue("ToggleMainViewFloating", out var toggleMainViewFloating)
+                        && string.IsNullOrEmpty(toggleMainViewFloating.ShortCutKey)
+                        && !ContainsShortcutGesture(self.Commands, gestureF12))
                     {
-                        toggleMainViewFloating.ShortCutKey = new ShortcutKey(new List<InputGestureSource>() { gestureF12 });
+                        toggleMainViewFloating.ShortCutKey = gestureF12;
                     }
                 }
 
@@ -175,7 +175,7 @@ namespace NeeView
                 if (self.Commands != null)
                 {
                     // 新規追加されたAutoScrollOnCommand のショートカットの衝突を解決する
-                    ResolveCommandShortCutKeyConflicts(self.Commands, new AutoScrollOnCommand());
+                    ResolveCommandShortCutKeyConflicts(self.Commands, new ToggleAutoScrollCommand());
                 }
             }
 
@@ -217,6 +217,102 @@ namespace NeeView
                 }
             }
 
+            // ver 46.0
+
+            // v46.0-Alpha.1
+            if (self.Format.CompareTo(new FormatVersion(Environment.SolutionName, VersionNumber.Ver46_Alpha1)) <= 0)
+            {
+                self.Config.System.FileManagerFileArgs = StringFormatTools.ValidatePlaceholder(self.Config.System.FileManagerFileArgs, "File");
+                self.Config.System.FileManagerFolderArgs = StringFormatTools.ValidatePlaceholder(self.Config.System.FileManagerFolderArgs, "File");
+                self.Config.System.ExternalAppCollection.ValidatePlaceholder();
+
+                self.Config.Information.MapProgramFormat = StringFormatTools.ValidatePlaceholder(self.Config.Information.MapProgramFormat, "LatDeg");
+                self.Config.Information.MapProgramFormat = StringFormatTools.ValidatePlaceholder(self.Config.Information.MapProgramFormat, "LonDeg");
+                self.Config.Information.MapProgramFormat = StringFormatTools.ValidatePlaceholder(self.Config.Information.MapProgramFormat, "Lat");
+                self.Config.Information.MapProgramFormat = StringFormatTools.ValidatePlaceholder(self.Config.Information.MapProgramFormat, "Lon");
+
+                self.Config.WindowTitle.WindowTitleFormat1 = TitleStringValidator.ValidatePlaceholder(self.Config.WindowTitle.WindowTitleFormat1);
+                self.Config.WindowTitle.WindowTitleFormat2 = TitleStringValidator.ValidatePlaceholder(self.Config.WindowTitle.WindowTitleFormat2);
+                self.Config.WindowTitle.WindowTitleFormatMedia = TitleStringValidator.ValidatePlaceholder(self.Config.WindowTitle.WindowTitleFormatMedia);
+
+                self.Config.PageTitle.PageTitleFormat1 = TitleStringValidator.ValidatePlaceholder(self.Config.PageTitle.PageTitleFormat1);
+                self.Config.PageTitle.PageTitleFormat2 = TitleStringValidator.ValidatePlaceholder(self.Config.PageTitle.PageTitleFormat2);
+                self.Config.PageTitle.PageTitleFormatMedia = TitleStringValidator.ValidatePlaceholder(self.Config.PageTitle.PageTitleFormatMedia);
+
+                if (self.Commands != null)
+                {
+                    CommandElementMemento? command;
+                    if (self.Commands.TryGetValue("OpenExternalApp", out command))
+                    {
+                        if (command.Parameter is OpenExternalAppCommandParameter parameter)
+                        {
+                            parameter.Command = parameter.Command is null ? null : StringFormatTools.ValidatePlaceholder(parameter.Command, "NeeView");
+                            parameter.Parameter = StringFormatTools.ValidatePlaceholder(parameter.Parameter, "File");
+                            parameter.Parameter = StringFormatTools.ValidatePlaceholder(parameter.Parameter, "Uri");
+                        }
+                    }
+                    if (self.Commands.TryGetValue("ExportImageAs", out command))
+                    {
+                        if (command.Parameter is ExportImageAsCommandParameter parameter)
+                        {
+                            self.Config.Book.ExportImageParameter.ExportFolder = parameter.ExportFolderLegacy ?? "";
+                            self.Config.Book.ExportImageParameter.QualityLevel = parameter.QualityLevelLegacy;
+                            command.Parameter = null;
+                        }
+                    }
+                }
+            }
+
+            // v46.0-Alpha.2
+            if (self.Format.CompareTo(new FormatVersion(Environment.SolutionName, VersionNumber.Ver46_Alpha2)) <= 0)
+            {
+                self.Config.FilmStrip.IsHideFilmStripInAutoHideMode = self.Config.Slider.IsHidePageSliderInAutoHideMode;
+
+                self.Commands?.ValidateRename(CommandNameValidator.RenameMap_46_0_0);
+                self.ContextMenu?.ValidateRename(CommandNameValidator.RenameMap_46_0_0);
+            }
+
+            // v46.0-Alpha.4
+            if (self.Format.CompareTo(new FormatVersion(Environment.SolutionName, VersionNumber.Ver46_Alpha4)) <= 0)
+            {
+                self.Config.View.MovementConstraint = self.Config.View.IsLimitMove
+                    ? self.Config.View.IsMoveLockStart
+                        ? MovementConstraint.LockUntilResized
+                        : MovementConstraint.LimitToScreen
+                    : MovementConstraint.None;
+
+                if (self.DragActions != null)
+                {
+                    ReplaceDragAction(self.DragActions, "ScaleSliderCentered", typeof(ScaleSliderDragAction));
+                    ReplaceDragAction(self.DragActions, "BaseScaleSliderCentered", typeof(BaseScaleSliderDragAction));
+                }
+            }
+
+            // v46.0-Alpha.5
+            if (self.Format.CompareTo(new FormatVersion(Environment.SolutionName, VersionNumber.Ver46_Alpha5)) <= 0)
+            {
+                self.Config.Window.IsAutoHideInFullDesktop = self.Config.Window.IsAutoHideInFullScreen;
+
+                self.Config.ImageEffect.Layers = new EffectLayerCollection() {
+                    new EffectLayer() {Effect = self.Config.ImageEffect.GetCacheEffect(self.Config.ImageEffect.EffectTypeLegacy.ToType()) }
+                };
+
+                var effectProfile = new EffectProfile();
+                effectProfile.Store(self.Config);
+                self.Config.EffectProfiles.Profiles = [effectProfile];
+
+                foreach (var effect in self.Config.ImageEffect.GetCacheEffects())
+                {
+                    self.Config.ImageEffectCache.Add(effect);
+                }
+
+                self.Config.Panels.ThumbnailItemProfile.IsIconOverlay = !self.Config.Panels.ThumbnailItemProfile.IsTextVisible;
+
+                if (self.Commands != null)
+                {
+                    ResolveCommandShortCutKeyConflicts(self.Commands, new ToggleFullDesktopCommand());
+                }
+            }
 
             // NOTE: ver.99 (バージョン変更処理テスト)
 #if false
@@ -255,7 +351,7 @@ namespace NeeView
         {
             if (shortCutKey.IsEmpty) return ShortcutKey.Empty;
 
-            return new ShortcutKey(shortCutKey.Gestures.Where(e => !ContainsShortcutGesture(commands, e)));
+            return new ShortcutKey(shortCutKey.Gestures.Where(e => !ContainsShortcutGesture(commands, e.GetDisplayString())));
         }
 
         /// <summary>
@@ -264,11 +360,55 @@ namespace NeeView
         /// <param name="commands"></param>
         /// <param name="gesture">判定するショートカットキー</param>
         /// <returns></returns>
-        private static bool ContainsShortcutGesture(CommandCollection commands, InputGestureSource gesture)
+        private static bool ContainsShortcutGesture(CommandCollection commands, string gesture)
         {
+            if (commands is null) return false;
+            if (gesture is null) return false;
+
             return commands.Values
-                .Where(e => !e.ShortCutKey.IsEmpty)
-                .Any(e => e.ShortCutKey.Gestures.Contains(gesture));
+                .Any(e => ContainsGesture(e, gesture));
+
+
+            bool ContainsGesture(CommandElementMemento command, string gesture)
+            {
+                if (string.IsNullOrEmpty(command.ShortCutKey)) return false;
+                return command.ShortCutKey.Split(',').Any(e => e == gesture);
+            }
+        }
+
+        /// <summary>
+        /// DragAction 置き換え
+        /// </summary>
+        /// <remarks>
+        /// キーが未設定な場合のみキーを引き継ぐ
+        /// </remarks>
+        /// <param name="dragActions">DragAction コレクション</param>
+        /// <param name="sourceDragActionName">削除するアクション名</param>
+        /// <param name="destinationDragActionType">キーを置き換えるアクションの型</param>
+        private static void ReplaceDragAction(DragActionCollection dragActions, string sourceDragActionName, Type destinationDragActionType)
+        {
+            if (dragActions.TryGetValue(sourceDragActionName, out var sourceDragAction))
+            {
+                if (sourceDragAction.MouseButton is not null)
+                {
+                    var defaultDragKey = ((DragAction)Activator.CreateInstance(destinationDragActionType)!).DragKey;
+
+                    if (dragActions.TryGetValue(DragActionTools.CreateName(destinationDragActionType), out var destinationDragAction))
+                    {
+                        var dragKey = destinationDragAction.MouseButton ?? defaultDragKey;
+                        if (dragKey == DragKey.Empty)
+                        {
+                            destinationDragAction.MouseButton = sourceDragAction.MouseButton;
+                        }
+                    }
+                    else if (defaultDragKey == DragKey.Empty)
+                    {
+                        dragActions.Add(DragActionTools.CreateName(destinationDragActionType), new DragActionMemento() { MouseButton = sourceDragAction.MouseButton });
+                    }
+                }
+
+                dragActions.Remove(sourceDragActionName);
+            }
         }
 
 #pragma warning restore CS0612, CS0618 // 型またはメンバーが旧型式です
@@ -296,6 +436,13 @@ namespace NeeView
             ["NextPagemark"] = "NextPlaylistItem",
             ["PrevPagemarkInBook"] = "PrevPlaylistItemInBook",
             ["NextPagemarkInBook"] = "NextPlaylistItemInBook",
+        };
+
+        public static Dictionary<string, string> RenameMap_46_0_0 { get; } = new Dictionary<string, string>()
+        {
+            ["AutoScrollOn"] = "ToggleAutoScroll",
+            ["ToggleVisibleThumbnailList"] = "ToggleVisibleFilmStrip",
+            ["ToggleHideThumbnailList"] = "ToggleHideFilmStrip",
         };
 
         // NOTE: バージョン変更処理テスト用
@@ -361,7 +508,7 @@ namespace NeeView
     /// </summary>
     public static class LayoutPanelValidator
     {
-        public static void ValidateRename(this LayoutPanelManager.Memento self, string oldName, string newName)
+        public static void ValidateRename(this LayoutPanelManagerMemento self, string oldName, string newName)
         {
             if (self is null) return;
 
@@ -378,11 +525,21 @@ namespace NeeView
                     dock.SelectedItem = dock.SelectedItem == oldName ? newName : dock.SelectedItem;
 
 #pragma warning disable CS0612 // 型またはメンバーが旧型式です
-                    if (dock.Panels is not null)
+                    if (dock.PanenLayoutV0 is not null)
                     {
-                        dock.Panels = dock.Panels
+                        dock.PanenLayoutV0 = dock.PanenLayoutV0
                             .Select(e => e.Select(x => x == oldName ? newName : x).ToList())
                             .ToList();
+                    }
+
+                    if (dock.PanelLayoutV1 is not null)
+                    {
+                        foreach (var panelLayout in dock.PanelLayoutV1)
+                        {
+                            panelLayout.Panels = panelLayout.Panels
+                                .Select(x => x == oldName ? newName : x).ToList()
+                                .ToList();
+                        }
                     }
 #pragma warning restore CS0612 // 型またはメンバーが旧型式です
 

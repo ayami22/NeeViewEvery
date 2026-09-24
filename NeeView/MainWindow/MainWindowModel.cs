@@ -1,9 +1,11 @@
-﻿using Microsoft.Win32;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.Win32;
 using NeeLaboratory;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.IO.Search;
 using NeeView.Properties;
 using NeeView.Setting;
+using NeeView.Windows;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +16,7 @@ namespace NeeView
     /// <summary>
     /// MainWindow : Model
     /// </summary>
-    public class MainWindowModel : BindableBase
+    public class MainWindowModel : ObservableObject
     {
         private static MainWindowModel? _current;
         public static MainWindowModel Current => _current ?? throw new InvalidOperationException();
@@ -27,27 +29,28 @@ namespace NeeView
         private bool _isPanelVisibleLockedOld;
 
         private bool _canHidePageSlider;
+        private bool _canHideFilmStrip;
         private bool _canHideLeftPanel;
         private bool _canHideRightPanel;
         private bool _canHideMenu;
-
         private volatile EditCommandWindow? _editCommandWindow;
-
         private readonly MainWindowController _windowController;
+        private readonly Messenger _visibleAtOnceMessenger;
 
 
-        public static void Initialize(MainWindowController windowController)
+        public static void Initialize(MainWindowController windowController, Messenger visibleAtOnceMessenger)
         {
             if (_current is not null) throw new InvalidOperationException();
-            _current = new MainWindowModel(windowController);
+            _current = new MainWindowModel(windowController, visibleAtOnceMessenger);
         }
 
-        private MainWindowModel(MainWindowController windowController)
+        private MainWindowModel(MainWindowController windowController, Messenger visibleAtOnceMessenger)
         {
             if (_current is not null) throw new InvalidOperationException();
             _current = this;
 
             _windowController = windowController;
+            _visibleAtOnceMessenger = visibleAtOnceMessenger;
 
             _windowController.SubscribePropertyChanged(nameof(_windowController.AutoHideMode),
                 (s, e) =>
@@ -58,51 +61,67 @@ namespace NeeView
                     RefreshCanHideMenu();
                 });
 
-            Config.Current.MenuBar.AddPropertyChanged(nameof(MenuBarConfig.IsHideMenuInAutoHideMode), (s, e) =>
+            Config.Current.MenuBar.SubscribePropertyChanged(nameof(MenuBarConfig.IsHideMenuInAutoHideMode), (s, e) =>
             {
                 RefreshCanHideMenu();
             });
 
-            Config.Current.MenuBar.AddPropertyChanged(nameof(MenuBarConfig.IsHideMenu), (s, e) =>
+            Config.Current.MenuBar.SubscribePropertyChanged(nameof(MenuBarConfig.IsHideMenu), (s, e) =>
             {
                 RefreshCanHideMenu();
             });
 
-            Config.Current.Slider.AddPropertyChanged(nameof(SliderConfig.IsEnabled), (s, e) =>
+            Config.Current.Slider.SubscribePropertyChanged(nameof(SliderConfig.IsEnabled), (s, e) =>
             {
                 RefreshCanHidePageSlider();
             });
 
-            Config.Current.Slider.AddPropertyChanged(nameof(SliderConfig.IsHidePageSliderInAutoHideMode), (s, e) =>
+            Config.Current.Slider.SubscribePropertyChanged(nameof(SliderConfig.IsHidePageSliderInAutoHideMode), (s, e) =>
             {
                 RefreshCanHidePageSlider();
             });
 
-            Config.Current.Slider.AddPropertyChanged(nameof(SliderConfig.IsHidePageSlider), (s, e) =>
+            Config.Current.Slider.SubscribePropertyChanged(nameof(SliderConfig.IsHidePageSlider), (s, e) =>
             {
                 RefreshCanHidePageSlider();
             });
 
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.IsHideLeftPanelInAutoHideMode), (s, e) =>
+            Config.Current.FilmStrip.SubscribePropertyChanged(nameof(FilmStripConfig.IsEnabled), (s, e) =>
+            {
+                RefreshCanHideFilmStrip();
+            });
+
+            Config.Current.FilmStrip.SubscribePropertyChanged(nameof(FilmStripConfig.IsHideFilmStripInAutoHideMode), (s, e) =>
+            {
+                RefreshCanHideFilmStrip();
+            });
+
+            Config.Current.FilmStrip.SubscribePropertyChanged(nameof(FilmStripConfig.IsHideFilmStrip), (s, e) =>
+            {
+                RefreshCanHideFilmStrip();
+            });
+
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.IsHideLeftPanelInAutoHideMode), (s, e) =>
             {
                 RefreshCanHideLeftPanel();
             });
 
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.IsHideRightPanelInAutoHideMode), (s, e) =>
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.IsHideRightPanelInAutoHideMode), (s, e) =>
             {
                 RefreshCanHideRightPanel();
             });
 
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.IsHideLeftPanel), (s, e) =>
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.IsHideLeftPanel), (s, e) =>
             {
                 RefreshCanHideLeftPanel();
             });
 
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.IsHideRightPanel), (s, e) =>
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.IsHideRightPanel), (s, e) =>
             {
                 RefreshCanHideRightPanel();
             });
 
+            RefreshCanHideMenu();
             RefreshCanHideLeftPanel();
             RefreshCanHideRightPanel();
             RefreshCanHidePageSlider();
@@ -120,8 +139,6 @@ namespace NeeView
 
 
         public event EventHandler? FocusMainViewCall;
-
-        public event EventHandler<VisibleAtOnceRequestEventArgs>? VisibleAtOnceRequest;
 
 
         public MainWindowController WindowController => _windowController;
@@ -143,6 +160,15 @@ namespace NeeView
         {
             get { return _canHidePageSlider; }
             set { SetProperty(ref _canHidePageSlider, value); }
+        }
+
+        /// <summary>
+        /// フィルムストリップを自動非表示するか
+        /// </summary>
+        public bool CanHideFilmStrip
+        {
+            get { return _canHideFilmStrip; }
+            set { SetProperty(ref _canHideFilmStrip, value); }
         }
 
         /// <summary>
@@ -174,7 +200,7 @@ namespace NeeView
                 if (_isPanelVisibleLocked != value)
                 {
                     _isPanelVisibleLocked = value;
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                     SidePanelFrame.Current.IsVisibleLocked = _isPanelVisibleLocked;
                 }
             }
@@ -183,12 +209,33 @@ namespace NeeView
 
         private void RefreshCanHideMenu()
         {
-            CanHideMenu = Config.Current.MenuBar.IsHideMenu || (Config.Current.MenuBar.IsHideMenuInAutoHideMode && _windowController.AutoHideMode);
+            CanHideMenu = IsHideAddressBar();
+        }
+
+        private bool IsHideAddressBar()
+        {
+            return Config.Current.MenuBar.IsHideMenu || (Config.Current.MenuBar.IsHideMenuInAutoHideMode && _windowController.AutoHideMode);
         }
 
         private void RefreshCanHidePageSlider()
         {
-            CanHidePageSlider = Config.Current.Slider.IsEnabled && (Config.Current.Slider.IsHidePageSlider || (Config.Current.Slider.IsHidePageSliderInAutoHideMode && _windowController.AutoHideMode));
+            CanHidePageSlider = Config.Current.Slider.IsEnabled && IsHidePageSlider();
+            RefreshCanHideFilmStrip();
+        }
+
+        private bool IsHidePageSlider()
+        {
+            return Config.Current.Slider.IsHidePageSlider || (Config.Current.Slider.IsHidePageSliderInAutoHideMode && _windowController.AutoHideMode);
+        }
+
+        private void RefreshCanHideFilmStrip()
+        {
+            CanHideFilmStrip = !CanHidePageSlider && Config.Current.FilmStrip.IsEnabled && IsHideFilmStrip();
+        }
+
+        private bool IsHideFilmStrip()
+        {
+            return Config.Current.FilmStrip.IsHideFilmStrip || (Config.Current.FilmStrip.IsHideFilmStripInAutoHideMode && _windowController.AutoHideMode);
         }
 
         public void RefreshCanHideLeftPanel()
@@ -219,73 +266,19 @@ namespace NeeView
             return Config.Current.MenuBar.IsAddressBarEnabled;
         }
 
-        // 起動時処理
-        public async ValueTask LoadedAsync()
+        public async Task LoadedAsync()
         {
-            // サイドパネル復元
-            CustomLayoutPanelManager.Current.Restore();
-
-            // Susie起動
-            // TODO: 非同期化できないか？
-            SusiePluginManager.Current.Initialize();
-
-            // フォルダー設定読み込み
-            SaveData.Current.LoadFolderConfig();
-
-            // 履歴読み込み
-            SaveData.Current.LoadHistory();
-
-            // ブックマーク読み込み
-            SaveData.Current.LoadBookmark();
-
-            // プレイリスト読み込み
-            PlaylistHub.Current.Initialize();
-
-            // SaveDataSync活動開始
-            SaveDataSync.Current.Initialize();
-
-            // 非同期初期化処理を待機
-            await ProcessJobEngine.Current.WaitPropertyAsync(nameof(ProcessJobEngine.IsBusy), x => x.IsBusy == false);
-
-            // 最初のブック、フォルダを開く
-            new FirstLoader().Load();
-
-            // 最初のブックマークを開く
-            BookmarkFolderList.Current.UpdateItems();
-
-            // オプション指定があればフォルダーリスト表示
-            if (App.Current.Option.FolderListQuery is not null)
+            if (App.Current.Option.IsTray == SwitchOption.on)
             {
-                SidePanelFrame.Current.IsVisibleFolderList = true;
+                App.Current.Sequence.InitializeMinimize();
+                MainWindow.Current.Close();
+                return;
             }
 
-            // スライドショーの自動再生
-            if (App.Current.Option.IsSlideShow != null ? App.Current.Option.IsSlideShow == SwitchOption.on : Config.Current.StartUp.IsAutoPlaySlideShow)
-            {
-                SlideShow.Current.Play();
+            using (AppSaveData.Current.UserSettingsLockScope())
+            { 
+                await App.Current.Sequence.InitializeAsync();
             }
-
-            // パネル初期化待機
-            await BookmarkFolderList.Current.WaitAsync(CancellationToken.None);
-            await BookshelfFolderList.Current.WaitAsync(CancellationToken.None);
-
-            // 起動時スクリプトの実行
-            if (App.Current.Option.ScriptQuery is not null)
-            {
-                var path = App.Current.Option.ScriptQuery.ResolvePath().SimplePath;
-                if (!string.IsNullOrEmpty(path))
-                {
-                    ScriptManager.Current.Execute(this, path, null, null);
-                }
-            }
-
-            // Script: OnStartup
-            CommandTable.Current.TryExecute(this, ScriptCommand.EventOnStartup, null, CommandOption.None);
-
-#if DEBUG
-            // [開発用] デバッグアクションの実行
-            DebugCommand.Execute(App.Current.Option.DebugCommand);
-#endif
         }
 
         public void ContentRendered()
@@ -351,11 +344,11 @@ namespace NeeView
         }
 
         // 設定ウィンドウを閉じる
-        public bool CloseSettingWindow()
+        public bool CloseSettingWindow(bool allowSave = false)
         {
             if (Setting.SettingWindow.Current != null)
             {
-                Setting.SettingWindow.Current.AllowSave = false;
+                Setting.SettingWindow.Current.AllowSave = allowSave;
                 Setting.SettingWindow.Current.Close();
                 return true;
             }
@@ -374,7 +367,7 @@ namespace NeeView
             }
             else
             {
-                CloseSettingWindow();
+                CloseSettingWindow(true);
             }
         }
 
@@ -391,7 +384,7 @@ namespace NeeView
                 if (_editCommandWindow.ShowDialog() == true)
                 {
                     // 設定の同期
-                    SaveDataSync.Current.SaveUserSetting(Config.Current.System.IsSyncUserSetting, true);
+                    SaveDataSync.Current.SaveUserSetting(true);
                 }
             }
             finally
@@ -422,7 +415,7 @@ namespace NeeView
         {
             if (Environment.IsAppxPackage)
             {
-                new MessageDialog(TextResources.GetString("OpenSettingFolderErrorDialog.Message"), TextResources.GetString("OpenSettingFolderErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("OpenSettingFolderErrorDialog.Title"), TextResources.GetString("OpenSettingFolderErrorDialog.Message")).ShowDialog();
                 return;
             }
 
@@ -482,13 +475,64 @@ namespace NeeView
         }
 
         /// <summary>
-        /// パネルの自動非表示の一度の状態設定
+        /// アドレスバー ON/OFF
         /// </summary>
-        /// <param name="key">Menu or Status or ThumbnailList. "" ですべてのパネル</param>
-        /// <param name="isVisible">表示/非表示</param>
-        public void VisibleAtOnce(string key, bool isVisible)
+        public void SetAddressBarVisible(StateRequest state)
         {
-            VisibleAtOnceRequest?.Invoke(this, new VisibleAtOnceRequestEventArgs(key, isVisible));
+            if (IsHideAddressBar())
+            {
+                // 自動非表示のときは AddressBar を表示状態にする
+                Config.Current.MenuBar.IsAddressBarEnabled = true;
+                _visibleAtOnceMessenger.Publish(new MenuVisibleAtOnceMessage(state));
+            }
+            else
+            {
+                Config.Current.MenuBar.IsAddressBarEnabled = state.ToIsEnabled(Config.Current.MenuBar.IsAddressBarEnabled);
+            }
+        }
+
+        /// <summary>
+        /// ページスライダー ON/OFF
+        /// </summary>
+        public void SetPageSliderVisible(StateRequest state)
+        {
+            if (IsHidePageSlider())
+            {
+                // 自動非表示のときは Slider を表示状態にする
+                Config.Current.Slider.IsEnabled = true;
+                _visibleAtOnceMessenger.Publish(new StatusVisibleAtOnceMessage(state, false));
+            }
+            else
+            {
+                Config.Current.Slider.IsEnabled = state.ToIsEnabled(Config.Current.Slider.IsEnabled);
+            }
+        }
+
+        /// <summary>
+        /// フィルムストリップON/OFF
+        /// </summary>
+        /// <param name="state"></param>
+        public void SetFilmStripVisible(StateRequest state)
+        {
+            if (CanHidePageSlider)
+            {
+                Config.Current.FilmStrip.IsEnabled = true;
+                Config.Current.Slider.IsEnabled = true;
+                _visibleAtOnceMessenger.Publish(new StatusVisibleAtOnceMessage(state, true));
+            }
+            else if (IsHideFilmStrip())
+            {
+                Config.Current.FilmStrip.IsEnabled = true;
+                _visibleAtOnceMessenger.Publish(new FilmStripVisibleAtOnceMessage(state, true));
+            }
+            else
+            {
+                Config.Current.FilmStrip.IsEnabled = state.ToIsEnabled(Config.Current.FilmStrip.IsEnabled);
+                if (Config.Current.FilmStrip.IsEnabled)
+                {
+                    _visibleAtOnceMessenger.Publish(new FilmStripFocusAtOnceMessage());
+                }
+            }
         }
 
         /// <summary>
@@ -496,9 +540,8 @@ namespace NeeView
         /// </summary>
         public void AllPanelHideAtOnce()
         {
-            VisibleAtOnce("", false);
+            _visibleAtOnceMessenger.Publish(new AllVisibleAtOnceMessage(StateRequest.Disable));
             SidePanelFrame.Current.VisibleAtOnce("", false);
         }
     }
-
 }

@@ -1,4 +1,6 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory.ComponentModel;
 using NeeView.Windows.Property;
 using System;
 using System.Diagnostics;
@@ -9,25 +11,14 @@ using System.Text.Json.Serialization;
 namespace NeeView
 {
     [JsonConverter(typeof(JsonDragActionParameterConverter))]
-    public class DragActionParameter : BindableBase, ICloneable
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class DragActionParameter : ObservableObject, ICloneable
     {
-        private readonly Func<object, object, bool> _equals;
-
-        public DragActionParameter()
-        {
-            _equals = ObjectExtensions.MakeEqualsMethod(this.GetType());
-        }
-
         public virtual object Clone()
         {
-            return MemberwiseClone();
-        }
-
-        public bool MemberwiseEquals(DragActionParameter? other)
-        {
-            if (other is null) return false;
-
-            return _equals(this, other);
+            var clone = (DragActionParameter)MemberwiseClone();
+            clone.ClearObservableEvents();
+            return clone;
         }
     }
 
@@ -41,10 +32,10 @@ namespace NeeView
     }
 
 
-
-    public class SensitiveDragActionParameter : DragActionParameter
+    [Equatable(Explicit = true)]
+    public partial class SensitiveDragActionParameter : DragActionParameter
     {
-        private double _sensitivity = 1.0;
+        [DefaultEquality] private double _sensitivity = 1.0;
 
         /// <summary>
         /// 感度
@@ -53,13 +44,14 @@ namespace NeeView
         public double Sensitivity
         {
             get { return _sensitivity; }
-            set { SetProperty(ref _sensitivity, value); }
+            set { SetProperty(ref _sensitivity, AppMath.Round(value)); }
         }
     }
 
-    public class MoveDragActionParameter : DragActionParameter
+    [Equatable(Explicit = true)]
+    public partial class MoveDragActionParameter : DragActionParameter
     {
-        private bool _isInertiaEnabled = true;
+        [DefaultEquality] private bool _isInertiaEnabled = true;
 
         /// <summary>
         /// 慣性
@@ -72,9 +64,10 @@ namespace NeeView
         }
     }
 
-    public class MoveScaleDragActionParameter : SensitiveDragActionParameter
+    [Equatable(Explicit = true)]
+    public partial class MoveScaleDragActionParameter : SensitiveDragActionParameter
     {
-        private bool _isInertiaEnabled = true;
+        [DefaultEquality] private bool _isInertiaEnabled = true;
 
         /// <summary>
         /// 慣性
@@ -86,44 +79,89 @@ namespace NeeView
             set { SetProperty(ref _isInertiaEnabled, value); }
         }
     }
-
 
 
     /// <summary>
-    /// JsonConverter for DragActionParameter.
-    /// Support polymorphism.
+    /// DragActionParameter の PolymorphicDiffJsonConverter
     /// </summary>
-    public sealed class JsonDragActionParameterConverter : JsonConverter<DragActionParameter>
+    public sealed class JsonDragActionParameterConverter : PolymorphicDiffJsonConverter<DragActionParameter>
     {
-        // NOTE: need add polymorphism class type.
-        public static Type[] KnownTypes { get; set; } = new Type[]
-        {
-            typeof(MoveScaleDragActionParameter),
-            typeof(MoveDragActionParameter),
-            typeof(SensitiveDragActionParameter),
-        };
+        private const string _typeNamePostfix = "DragActionParameter";
 
+        private readonly static JsonDerivedTypeData[] _knownTypes =
+        [
+            new(typeof(MoveScaleDragActionParameter)),
+            new(typeof(MoveDragActionParameter)),
+            new(typeof(SensitiveDragActionParameter)),
+        ];
+
+        static JsonDragActionParameterConverter()
+        {
+            Initialize(_knownTypes, ToTypeName);
+        }
+
+        public JsonDragActionParameterConverter()
+        {
+            IsTrimEnabled = AppSettings.Current.TrimSaveData;
+        }
+
+        private static string ToTypeName(JsonDerivedTypeData data)
+        {
+            return data.TypeDiscriminator ?? ClassTools.CreateName(data.DerivedType.Name, _typeNamePostfix);
+        }
+
+        public static bool ContainsKnownType(Type type)
+        {
+            return _knownTypes.Select(e => e.DerivedType).Contains(type);
+        }
 
         public override DragActionParameter? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
             {
-                throw new JsonException();
+                throw new JsonException("Expected StartObject");
             }
 
-            if (!reader.Read() || reader.TokenType != JsonTokenType.PropertyName || reader.GetString() != "Type")
+            reader.Read();
+
+            if (reader.TokenType != JsonTokenType.PropertyName)
             {
-                throw new JsonException();
+                throw new JsonException("Json polymorphism format exception");
             }
 
-            if (!reader.Read() || reader.TokenType != JsonTokenType.String)
-            {
-                throw new JsonException();
-            }
+            var typePropertyName = reader.GetString();
+
+            reader.Read();
+
             var typeString = reader.GetString();
 
-            Type? type = KnownTypes.FirstOrDefault(e => e.Name == typeString);
-            Debug.Assert(type != null);
+            DragActionParameter? result;
+
+            if (typePropertyName == "$type")
+            {
+                result = ReadBody(ref reader, Type, options, typeString);
+            }
+            else if (typePropertyName == "Type")
+            {
+                result = ReadLegacy(ref reader, Type, options, typeString);
+            }
+            else
+            {
+                throw new JsonException("Json polymorphism format exception");
+            }
+
+            if (reader.TokenType != JsonTokenType.EndObject)
+            {
+                throw new JsonException("Expected EndObject");
+            }
+
+            return result;
+        }
+
+        private DragActionParameter? ReadLegacy(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options, string? typeString)
+        {
+            Type? type = _knownTypes.Select(e => e.DerivedType).FirstOrDefault(e => e.Name == typeString);
+            Debug.Assert(type != null, $"Not support type: {typeString}");
 
             if (!reader.Read() || reader.GetString() != "Value")
             {
@@ -141,7 +179,7 @@ namespace NeeView
             }
             else
             {
-                Debug.WriteLine($"Nor support type: {typeString}");
+                Debug.WriteLine($"Not support type: {typeString}");
                 reader.Skip();
                 instance = null;
             }
@@ -151,30 +189,8 @@ namespace NeeView
                 throw new JsonException();
             }
 
-            return (DragActionParameter?)instance;
-        }
-
-        public override void Write(Utf8JsonWriter writer, DragActionParameter value, JsonSerializerOptions options)
-        {
-
-            var type = value.GetType();
-            Debug.Assert(KnownTypes.Contains(type));
-
-            var def = (DragActionParameter?)Activator.CreateInstance(type);
-            if (value.MemberwiseEquals(def))
-            {
-                //Debug.WriteLine($"{type} is default.");
-                writer.WriteNullValue();
-            }
-            else
-            {
-                writer.WriteStartObject();
-                writer.WriteString("Type", type.Name);
-                writer.WritePropertyName("Value");
-                JsonSerializer.Serialize(writer, value, type, options);
-                writer.WriteEndObject();
-            }
-
+            return instance as DragActionParameter;
         }
     }
+
 }

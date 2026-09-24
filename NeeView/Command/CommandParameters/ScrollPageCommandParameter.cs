@@ -1,4 +1,5 @@
-﻿using NeeLaboratory;
+﻿using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
@@ -8,14 +9,15 @@ namespace NeeView
     /// <summary>
     /// スクロール＋ページ移動用パラメータ
     /// </summary>
-    public class ScrollPageCommandParameter : ReversibleCommandParameter, IScrollNTypeParameter, IScrollNTypeEndMargin
+    [Equatable(Explicit = true)]
+    public partial class ScrollPageCommandParameter : ReversibleCommandParameter, IScrollNTypeParameter, IScrollNTypeEndMargin
     {
-        private NScrollType _scrollType = NScrollType.NType;
-        private double _scroll = 1.0;
-        private double _endMargin = 10.0;
-        private double _lineBreakStopTime;
-        private LineBreakStopMode _lineBreakStopMode = LineBreakStopMode.Line;
-        private bool _pagesAsOne;
+        [DefaultEquality] private NScrollType _scrollType = NScrollType.NType;
+        [DefaultEquality] private double _scroll = 1.0;
+        [DefaultEquality] private double _endMargin = 10.0;
+        [DefaultEquality] private double _lineBreakStopTime;
+        [DefaultEquality] private LineBreakStopMode _lineBreakStopMode = LineBreakStopMode.Line;
+        [DefaultEquality] private bool _pagesAsOne;
 
 
         [PropertyMember]
@@ -29,7 +31,7 @@ namespace NeeView
         public double Scroll
         {
             get => _scroll;
-            set => SetProperty(ref _scroll, MathUtility.Clamp(value, 0.1, 1.0));
+            set => SetProperty(ref _scroll, AppMath.Round(MathUtility.Clamp(value, 0.1, 1.0)));
         }
 
 
@@ -37,14 +39,14 @@ namespace NeeView
         public double EndMargin
         {
             get => _endMargin;
-            set => SetProperty(ref _endMargin, Math.Max(value, 0.0));
+            set => SetProperty(ref _endMargin, AppMath.Round(Math.Max(value, 0.0)));
         }
 
         [PropertyRange(0.0, 1.0, TickFrequency = 0.1, IsEditable = true)]
         public double LineBreakStopTime
         {
             get { return _lineBreakStopTime; }
-            set { SetProperty(ref _lineBreakStopTime, value); }
+            set { SetProperty(ref _lineBreakStopTime, AppMath.Round(value)); }
         }
 
         [PropertyMember]

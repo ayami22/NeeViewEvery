@@ -1,6 +1,7 @@
 ﻿using NeeLaboratory.ComponentModel;
 using NeeView.Collections.Generic;
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,9 +23,14 @@ namespace NeeView
         {
             ApplicationDisposer.Current.Add(this);
 
+            _disposables.Add(Config.Current.System.SubscribePropertyChanged(nameof(SystemConfig.IsParentDirectoryVisible), async (s, e) =>
+            {
+                await RefreshAsync(true, true);
+            }));
+
             _disposables.Add(Config.Current.Bookmark.SubscribePropertyChanged(nameof(BookmarkConfig.IsSyncBookshelfEnabled), (s, e) =>
             {
-                RaisePropertyChanged(nameof(IsSyncBookshelfEnabled));
+                OnPropertyChanged(nameof(IsSyncBookshelfEnabled));
             }));
 
             _disposables.Add(Config.Current.Bookshelf.SubscribePropertyChanged(nameof(BookshelfConfig.FolderSortOrder), async (s, e) =>
@@ -35,6 +41,8 @@ namespace NeeView
             this.SearchBoxModel = new SearchBoxModel(new BookmarkSearchBoxComponent(this));
         }
 
+
+        public override QueryPath RootPath => new QueryPath(QueryScheme.Bookmark);
 
         public override bool IsSyncBookshelfEnabled
         {
@@ -51,16 +59,6 @@ namespace NeeView
         public override bool SyncBookOnRename => false;
 
 
-        public void UpdateItems()
-        {
-            if (_disposedValue) return;
-
-            if (FolderCollection == null)
-            {
-                RequestPlace(new QueryPath(QueryScheme.Bookmark, null), null, FolderSetPlaceOption.None);
-            }
-        }
-
         public override bool CanMoveToParent()
         {
             if (_disposedValue) return false;
@@ -70,8 +68,62 @@ namespace NeeView
             return parentQuery.Scheme == QueryScheme.Bookmark;
         }
 
-        public override void Sync()
+        public override async Task SyncAsync()
         {
+            if (_disposedValue) return;
+
+            FolderCollection?.FolderParameter.Save();
+
+            if (!await SyncBookAsync())
+            {
+                await SyncCurrentAsync();
+            }
+
+            if (Place != null)
+            {
+                BookmarkPanel.Current.FolderTreeModel?.SyncBookmarkFolder(Place.SimplePath, true);
+            }
+        }
+
+        private async Task<bool> SyncBookAsync()
+        {
+            var book = BookHub.Current?.GetCurrentBook();
+            var address = book?.Path;
+
+            if (address != null)
+            {
+                // TODO: Queryの求め方はこれでいいのか？
+                var path = new QueryPath(address);
+
+                // ブックマークが存在するパスを求める。
+                var node = BookmarkCollectionService.FindBookmark(path, FolderCollection);
+                if (node is not null)
+                {
+                    var parent = node.CreateQuery().GetParent();
+
+                    SetDirty(); // 強制更新
+                    await SetPlaceAsync(parent, new FolderItemPosition(path), FolderSetPlaceOption.Focus);
+
+                    RaiseSelectedItemChanged(true);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private async Task<bool> SyncCurrentAsync()
+        {
+            if (Place != null)
+            {
+                SetDirty(); // 強制更新
+                await SetPlaceAsync(Place, null, FolderSetPlaceOption.Focus);
+
+                RaiseSelectedItemChanged(true);
+                return true;
+            }
+
+            return false;
         }
 
         public override QueryPath GetFixedHome()
@@ -79,13 +131,17 @@ namespace NeeView
             return new QueryPath(QueryScheme.Bookmark, null, null);
         }
 
-        protected override bool CheckScheme(QueryPath query)
+        protected override QueryPath ValidateScheme(QueryPath query)
         {
-            if (query.Scheme != QueryScheme.Bookmark) throw new NotSupportedException($"need scheme \"{QueryScheme.Bookmark.ToSchemeString()}\"");
-            return true;
+            if (query.Scheme != QueryScheme.Bookmark)
+            {
+                Debug.WriteLine($"need scheme \"{QueryScheme.Bookmark.ToSchemeString()}\"");
+                return new QueryPath(QueryScheme.Bookmark);
+            }
+            return query;
         }
 
-        public async ValueTask DeleteInvalidBookmark()
+        public async Task DeleteInvalidBookmark()
         {
             await BookmarkCollectionService.DeleteInvalidBookmark(CancellationToken.None);
         }
@@ -93,6 +149,18 @@ namespace NeeView
         public TreeListNode<IBookmarkEntry>? GetBookmarkPlace()
         {
             return (FolderCollection as BookmarkFolderCollection)?.BookmarkPlace;
+        }
+
+        public void SaveLastFolderPath()
+        {
+            if (Config.Current.StartUp.IsOpenLastBookmarkFolder && Place is not null)
+            {
+                Config.Current.StartUp.LastBookmarkFolder = new BookshelfFolderMemento(Place, SelectedItem?.TargetPath, FolderCollection?.FolderParameter);
+            }
+            else
+            {
+                Config.Current.StartUp.LastBookmarkFolder = null;
+            }
         }
 
         #region IDisposable support

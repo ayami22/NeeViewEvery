@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
 using System;
@@ -6,12 +7,11 @@ using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class ThemeConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ThemeConfig : ObservableObject
     {
-        private ThemeSource _themeType = new(NeeView.ThemeType.Dark);
-
-        [JsonInclude, JsonPropertyName(nameof(CustomThemeFolder))]
-        public string? _customThemeFolder;
+        [DefaultEquality] private ThemeSource _themeType = new(NeeView.ThemeType.Dark);
+        [DefaultEquality] private string? _customThemeFolder;
 
 
         // テーマ
@@ -19,7 +19,13 @@ namespace NeeView
         public ThemeSource ThemeType
         {
             get { return _themeType; }
-            set { SetProperty(ref _themeType, value); }
+            set
+            {
+                if (SetProperty(ref _themeType, value))
+                {
+                    OnPropertyChanged(nameof(ThemeString));
+                }
+            }
         }
 
         // テーマ (スクリプトアクセス用)
@@ -42,6 +48,13 @@ namespace NeeView
             set { SetProperty(ref _customThemeFolder, (string.IsNullOrWhiteSpace(value) || value.Trim() == SaveDataProfile.DefaultCustomThemeFolder) ? null : value.Trim()); }
         }
 
+        [JsonPropertyName(nameof(CustomThemeFolder))]
+        [PropertyMapIgnore]
+        public string? CustomThemeFolderRaw
+        {
+            get { return _customThemeFolder; }
+            set { _customThemeFolder = value; }
+        }
 
         #region Obsolete
 

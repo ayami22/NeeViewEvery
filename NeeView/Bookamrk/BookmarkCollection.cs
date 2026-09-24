@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.Linq;
 using NeeView.Collections.Generic;
@@ -11,21 +11,23 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 
 namespace NeeView
 {
-    public partial class BookmarkCollection : BindableBase
+    public partial class BookmarkCollection : ObservableObject
     {
         static BookmarkCollection() => Current = new BookmarkCollection();
         public static BookmarkCollection Current { get; }
 
         private TreeListNode<IBookmarkEntry> _items;
-        private Lock _lock = new();
 
 
         private BookmarkCollection()
         {
             _items = CreateEmptyTree();
+
+            BookmarkChanged += BookmarkCollection_BookmarkChanged;
         }
 
 
@@ -42,6 +44,18 @@ namespace NeeView
             set { SetProperty(ref _items, value); }
         }
 
+
+        private void BookmarkCollection_BookmarkChanged(object? sender, BookmarkCollectionChangedEventArgs e)
+        {
+            if (e.Action == EntryCollectionChangedAction.Add)
+            {
+                // 追加のあったブックマークフォルダ―の更新日時を更新
+                if (e.Parent?.Value is BookmarkFolder folder && e.Item?.Value is not BookmarkFolder)
+                {
+                    folder.EntryTime = DateTime.Now;
+                }
+            }
+        }
 
         private static TreeListNode<IBookmarkEntry> CreateEmptyTree()
         {
@@ -61,7 +75,12 @@ namespace NeeView
             }
 
             Items = nodes;
-            Items.Value = new BookmarkFolder();
+
+            // ルートの名前は空
+            if (Items.Value is BookmarkFolder folder)
+            {
+                folder.Name = null;
+            }
 
             BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Reset));
         }
@@ -70,7 +89,10 @@ namespace NeeView
         {
             if (path == null) return null;
 
-            return Items.WalkChildren().Select(e => e.Value).OfType<Bookmark>().FirstOrDefault(e => e.Path == path);
+            return Items.WithLock(e => e.WalkChildren()
+                .Select(e => e.Value)
+                .OfType<Bookmark>()
+                .FirstOrDefault(e => e.Path == path));
         }
 
         public BookMementoUnit? FindUnit(string place)
@@ -84,7 +106,7 @@ namespace NeeView
         {
             if (entry == null) return null;
 
-            return Items.WalkChildren().FirstOrDefault(e => e.Value == entry);
+            return Items.WithLock(e => e.WalkChildren().FirstOrDefault(e => e.Value == entry));
         }
 
         public TreeListNode<IBookmarkEntry>? FindNode(string path)
@@ -111,7 +133,7 @@ namespace NeeView
             }
             else if (path.Scheme == QueryScheme.File)
             {
-                return Items.WalkChildren().FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == path.SimplePath);
+                return Items.WithLock(e => e.WalkChildren().FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == path.SimplePath));
             }
             else
             {
@@ -132,7 +154,7 @@ namespace NeeView
             }
 
             var name = pathTokens.First();
-            var child = node.FirstOrDefault(e => e.Value.Name == name);
+            var child = node.WithLock(e => e.Children.FirstOrDefault(e => e.Value.Name == name));
             if (child != null)
             {
                 return FindNode(child, pathTokens.Skip(1));
@@ -145,10 +167,7 @@ namespace NeeView
         {
             if (place == null) return false;
 
-            lock (_lock)
-            {
-                return Find(place) != null;
-            }
+            return Find(place) != null;
         }
 
         public bool Contains(TreeListNode<IBookmarkEntry> node)
@@ -156,15 +175,21 @@ namespace NeeView
             return Items == node.Root;
         }
 
+        public List<TreeListNode<IBookmarkEntry>> Collect(string path)
+        {
+            if (path == null) return new();
+
+            return Items.WithLock(e => e.WalkChildren()
+                .Where(e => e.Value is Bookmark bookmark && bookmark.Path == path)
+                .ToList());
+        }
+
         public void AddFirst(TreeListNode<IBookmarkEntry> node)
         {
             if (node == null) throw new ArgumentNullException(nameof(node));
 
-            lock (_lock)
-            {
-                Items.Root.Insert(0, node);
-                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
-            }
+            Items.Root.Insert(0, node);
+            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
         }
 
         // TODO: 重複チェックをここで行う
@@ -172,13 +197,9 @@ namespace NeeView
         {
             if (node == null) throw new ArgumentNullException(nameof(node));
 
-            lock (_lock)
-            {
-                parent = parent ?? Items.Root;
-
-                parent.Add(node);
-                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
-            }
+            parent = parent ?? Items.Root;
+            parent.Add(node);
+            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
         }
 
         public void Restore(TreeListNodeMemento<IBookmarkEntry> memento)
@@ -190,13 +211,9 @@ namespace NeeView
                 return;
             }
 
-            lock (_lock)
-            {
-                var index = memento.Index > memento.Parent.Count ? memento.Parent.Count : memento.Index;
-
-                memento.Parent.Insert(index, memento.Node);
-                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, memento.Node.Parent, memento.Node));
-            }
+            var index = memento.Index > memento.Parent.Count ? memento.Parent.Count : memento.Index;
+            memento.Parent.Insert(index, memento.Node);
+            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, memento.Node.Parent, memento.Node));
         }
 
         public bool Remove(TreeListNode<IBookmarkEntry>? node)
@@ -205,18 +222,15 @@ namespace NeeView
             if (node.Parent is null) return false;
             if (node.Root != Items.Root) throw new InvalidOperationException();
 
-            lock (_lock)
+            var parent = node.Parent;
+            if (node.RemoveSelf())
             {
-                var parent = node.Parent;
-                if (node.RemoveSelf())
-                {
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, node));
-                    return true;
-                }
-                else
-                {
-                    return false;
-                }
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, node));
+                return true;
+            }
+            else
+            {
+                return false;
             }
         }
 
@@ -229,13 +243,9 @@ namespace NeeView
         /// <param name="progress"></param>
         /// <param name="token"></param>
         /// <returns>リンク切れ項目数</returns>
-        public async ValueTask<int> ResolveUnlinkedAsync(IProgress<ProgressContext>? progress, CancellationToken token)
+        public async Task<int> ResolveUnlinkedAsync(IProgress<ProgressContext>? progress, CancellationToken token)
         {
-            List<TreeListNode<IBookmarkEntry>> nodes;
-            lock (_lock)
-            {
-                nodes = Items.WalkChildren().Where(e => e.Value is Bookmark).ToList();
-            }
+            var nodes = Items.WithLock(e => e.WalkChildren().Where(e => e.Value is Bookmark).ToList());
 
             var progressContext = new ProgressContext("", 0.0, true);
 
@@ -251,6 +261,7 @@ namespace NeeView
                 progressContext.ProgressValue = (double)count / nodes.Count;
                 progress?.Report(progressContext);
 
+                bookmark.IsUnlinked = false;
                 if (!await ArchiveEntryUtility.ExistsAsync(bookmark.Path, false, token))
                 {
                     var resolved = FileResolver.Current.ResolveArchivePath(bookmark.Path);
@@ -266,7 +277,7 @@ namespace NeeView
                 }
             }
 
-            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Replace));
+            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Reset));
 
             return unlinkedCount;
         }
@@ -277,10 +288,7 @@ namespace NeeView
         /// <returns></returns>
         public List<TreeListNode<IBookmarkEntry>> CollectUnlinked()
         {
-            lock (_lock)
-            {
-                return  Items.WalkChildren().Where(e => e.Value is Bookmark bookmark && bookmark.IsUnlinked).ToList();
-            }
+            return Items.WithLock(e => e.WalkChildren().Where(e => e.Value is Bookmark bookmark && bookmark.IsUnlinked).ToList());
         }
 
         /// <summary>
@@ -290,18 +298,15 @@ namespace NeeView
         {
             if (target == Items || target.Value is BookmarkFolder)
             {
-                lock (_lock)
-                {
-                    var ignoreNames = target.Where(e => e.Value is BookmarkFolder).Select(e => e.Value.Name).WhereNotNull();
-                    var validName = GetValidateFolderName(ignoreNames, name, TextResources.GetString("Word.NewFolder"));
-                    var node = new TreeListNode<IBookmarkEntry>(new BookmarkFolder() { Name = validName });
+                var ignoreNames = target.WithLock(e => e.Children.Where(e => e.Value is BookmarkFolder).Select(e => e.Value.Name).WhereNotNull().ToList());
+                var validName = GetValidateFolderName(ignoreNames, name, TextResources.GetString("Word.NewFolder"));
+                var node = new TreeListNode<IBookmarkEntry>(new BookmarkFolder(validName, null, DateTime.Now));
 
-                    target.Add(node);
-                    target.IsExpanded = true;
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
+                target.Add(node);
+                target.IsExpanded = true;
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, node.Parent, node));
 
-                    return node;
-                }
+                return node;
             }
 
             return null;
@@ -320,53 +325,54 @@ namespace NeeView
         /// <exception cref="InvalidOperationException"></exception>
         public bool Move(TreeListNode<IBookmarkEntry> parent, TreeListNode<IBookmarkEntry> item, int newIndex)
         {
-            lock (_lock)
+            newIndex = Math.Clamp(newIndex, 0, parent.Count);
+
+            // 親がいないときは挿入
+            if (item.Parent is null)
             {
-                newIndex = Math.Clamp(newIndex, 0, parent.Count);
-
-                // 親がいないときは挿入
-                if (item.Parent is null)
+                // 親がいないのは新しいエントリなので重複を除外する
+                var itemPath = (item.Value as Bookmark)?.Path;
+                if (itemPath is null)
                 {
-                    // 親がいないのは新しいエントリなので重複を除外する
-                    var itemPath = (item.Value as Bookmark)?.Path;
-                    if (itemPath is null)
-                    {
-                        return false;
-                    }
-                    var node = parent.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == itemPath);
-                    if (node is not null)
-                    {
-                        return false;
-                    }
-
-                    // 新しい項目として挿入する
-                    parent.Insert(newIndex, item);
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, item.Parent, item) { NewIndex = item.GetIndex() });
-                    return true;
+                    return false;
                 }
 
-                if (parent == item || parent.ParentContains(item))
+                var node = parent.WithLock(e => e.Children.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == itemPath));
+                if (node is not null)
                 {
-                    // 親を子には移動できない
-                    throw new InvalidOperationException("Can't move a parent to a child.");
+                    return false;
                 }
 
-                var isChangeDirectory = item.Parent != parent;
-                if (isChangeDirectory)
+                // 新しい項目として挿入する
+                parent.Insert(newIndex, item);
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, item.Parent, item) { NewIndex = item.GetIndex() });
+                return true;
+            }
+
+            if (parent == item || parent.ParentContains(item))
+            {
+                // 親を子には移動できない
+                throw new InvalidOperationException("Can't move a parent to a child.");
+            }
+
+            var isChangeDirectory = item.Parent != parent;
+            if (isChangeDirectory)
+            {
+                var oldParent = item.Parent;
+                if (item.RemoveSelf())
                 {
-                    var oldParent = item.Parent;
-                    item.RemoveSelf();
                     BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, oldParent, item));
-                    parent.Insert(newIndex, item);
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, item.Parent, item) { NewIndex = item.GetIndex() });
-                    return true;
                 }
-                else
-                {
-                    var oldIndex = item.GetIndex();
-                    Move(parent, oldIndex, newIndex);
-                    return true;
-                }
+
+                parent.Insert(newIndex, item);
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, item.Parent, item) { NewIndex = item.GetIndex() });
+                return true;
+            }
+            else
+            {
+                var oldIndex = item.GetIndex();
+                Move(parent, oldIndex, newIndex);
+                return true;
             }
         }
 
@@ -383,49 +389,46 @@ namespace NeeView
 
         public bool MoveToChild(TreeListNode<IBookmarkEntry> item, TreeListNode<IBookmarkEntry> target)
         {
-            lock (_lock)
+            if (target != Items && target.Value is not BookmarkFolder)
             {
-                if (target != Items && target.Value is not BookmarkFolder)
-                {
-                    return false;
-                }
-                if (item.Parent == target)
-                {
-                    return false;
-                }
-
-                if (item.Value is BookmarkFolder folder)
-                {
-                    if (target.ParentContains(item))
-                    {
-                        return false;
-                    }
-
-                    var conflict = target.FirstOrDefault(e => folder.IsEqual(e.Value));
-                    if (conflict != null)
-                    {
-                        return Merge(item, conflict);
-                    }
-                    else
-                    {
-                        return MoveToChildInner(item, target);
-                    }
-                }
-                else if (item.Value is Bookmark bookmark)
-                {
-                    var conflict = target.FirstOrDefault(e => bookmark.IsEqual(e.Value));
-                    if (conflict != null)
-                    {
-                        return Remove(item);
-                    }
-                    else
-                    {
-                        return MoveToChildInner(item, target);
-                    }
-                }
-
                 return false;
             }
+            if (item.Parent == target)
+            {
+                return false;
+            }
+
+            if (item.Value is BookmarkFolder folder)
+            {
+                if (target.ParentContains(item))
+                {
+                    return false;
+                }
+
+                var conflict = target.WithLock(e => e.Children.FirstOrDefault(e => folder.IsEqual(e.Value)));
+                if (conflict != null)
+                {
+                    return Merge(item, conflict);
+                }
+                else
+                {
+                    return MoveToChildInner(item, target);
+                }
+            }
+            else if (item.Value is Bookmark bookmark)
+            {
+                var conflict = target.WithLock(e => e.Children.FirstOrDefault(e => bookmark.IsEqual(e.Value)));
+                if (conflict != null)
+                {
+                    return Remove(item);
+                }
+                else
+                {
+                    return MoveToChildInner(item, target);
+                }
+            }
+
+            return false;
         }
 
         private bool MoveToChildInner(TreeListNode<IBookmarkEntry> item, TreeListNode<IBookmarkEntry> target)
@@ -434,8 +437,11 @@ namespace NeeView
             if (target.ParentContains(item)) return false; // TODO: 例外にすべき？
 
             var parent = item.Parent;
-            item.RemoveSelf();
-            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, item));
+            var isRemoved = item.RemoveSelf();
+            if (isRemoved)
+            {
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, item));
+            }
 
             target.Insert(0, item);
             target.IsExpanded = true;
@@ -449,55 +455,59 @@ namespace NeeView
             if (item?.Value is not BookmarkFolder) throw new ArgumentException("item must be BookmarkFolder");
             if (target?.Value is not BookmarkFolder) throw new ArgumentException("target must be BookmarkFolder");
 
-            lock (_lock)
+            var parent = item.Parent;
+            if (item.RemoveSelf())
             {
-                var parent = item.Parent;
-                if (item.RemoveSelf())
-                {
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, item));
-                }
-
-                foreach (var child in item.ToList())
-                {
-                    child.RemoveSelf();
-                    if (child.Value is BookmarkFolder folder)
-                    {
-                        var conflict = target.FirstOrDefault(e => folder.IsEqual(e.Value));
-                        if (conflict != null)
-                        {
-                            Merge(child, conflict);
-                            continue;
-                        }
-                    }
-                    else if (child.Value is Bookmark bookmark)
-                    {
-                        var conflict = target.FirstOrDefault(e => bookmark.IsEqual(e.Value));
-                        if (conflict != null)
-                        {
-                            continue;
-                        }
-                    }
-
-                    target.Add(child);
-                    BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, target, child));
-                }
-
-                return true;
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Remove, parent, item));
             }
+
+            foreach (var child in item.CloneChildren())
+            {
+                child.RemoveSelf();
+                if (child.Value is BookmarkFolder folder)
+                {
+                    var conflict = target.WithLock(e => e.Children.FirstOrDefault(e => folder.IsEqual(e.Value)));
+                    if (conflict != null)
+                    {
+                        Merge(child, conflict);
+                        continue;
+                    }
+                }
+                else if (child.Value is Bookmark bookmark)
+                {
+                    var conflict = target.WithLock(e => e.Children.FirstOrDefault(e => bookmark.IsEqual(e.Value)));
+                    if (conflict != null)
+                    {
+                        continue;
+                    }
+                }
+
+                target.Add(child);
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Add, target, child));
+            }
+
+            return true;
         }
 
         public void Rename(string src, string dst)
         {
-            lock (_lock)
+            List<TreeListNode<IBookmarkEntry>> renames = new();
+
+            Items.WithLock(e =>
             {
-                foreach (var item in Items.WalkChildren())
+                foreach (var item in e.WalkChildren())
                 {
                     if (item.Value is Bookmark bookmark && bookmark.Path == src)
                     {
                         bookmark.Path = dst;
-                        BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Rename, item.Parent, item));
+                        renames.Add(item);
                     }
                 }
+            });
+
+            foreach (var item in renames)
+            {
+                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Rename, item.Parent, item));
             }
         }
 
@@ -527,7 +537,7 @@ namespace NeeView
         {
             var names = new List<string>();
 
-            foreach (var child in node.Where(e => e.Value is BookmarkFolder).ToList())
+            foreach (var child in node.WithLock(e => e.Children.Where(e => e.Value is BookmarkFolder).ToList()))
             {
                 ValidateFolderName(child);
 
@@ -562,103 +572,128 @@ namespace NeeView
         /// <param name="isForce">変更がなくても更新する</param>
         public void Update(BookMemento memento, bool isForce)
         {
-            lock (_lock)
-            {
-                var node = FindNode(memento.Path);
-                if (node is null) return;
-                if (node.Value is not Bookmark bookmark) return;
-                if (!isForce && bookmark.Unit.Memento.IsEquals(memento)) return;
+            var node = FindNode(memento.Path);
+            if (node is null) return;
+            if (node.Value is not Bookmark bookmark) return;
+            if (!isForce && bookmark.Unit.Memento.IsEquals(memento)) return;
 
-                bookmark.Unit.Memento = memento;
-                BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Update, node.Parent, node));
-            }
+            bookmark.Unit.Memento = memento;
+            BookmarkChanged?.Invoke(this, new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Replace, node.Parent, node));
         }
 
         #region Memento
 
-        [Memento]
-        public class Memento
-        {
-            public static string FormatName => Environment.SolutionName + ".Bookmark";
-
-            public FormatVersion? Format { get; set; }
-
-            public BookmarkNode? Nodes { get; set; }
-
-            public List<BookMemento>? Books { get; set; }
-
-            public QuickAccessCollection.Memento? QuickAccess { get; set; }
-
-
-            public Memento()
-            {
-                Nodes = new BookmarkNode();
-                Books = new List<BookMemento>();
-            }
-
-
-            public void Save(string path)
-            {
-                Format = new FormatVersion(FormatName);
-
-                var json = JsonSerializer.SerializeToUtf8Bytes(this, UserSettingTools.GetSerializerOptions());
-                File.WriteAllBytes(path, json);
-            }
-
-            public static Memento Load(string path)
-            {
-                using var stream = File.OpenRead(path);
-                return Load(stream);
-            }
-
-            public static Memento Load(Stream stream)
-            {
-                var memento = JsonSerializer.Deserialize<Memento>(stream, UserSettingTools.GetSerializerOptions());
-                if (memento is null) throw new FormatException();
-                return memento.Validate();
-            }
-        }
-
-
         // memento作成
-        public Memento CreateMemento()
+        public BookmarkCollectionMemento CreateMemento()
         {
-            var memento = new Memento();
+            var memento = new BookmarkCollectionMemento();
             memento.Nodes = BookmarkNodeConverter.ConvertFrom(Items);
-            memento.Books = Items.WalkChildren().Select(e => e.Value).OfType<Bookmark>().Select(e => e.Unit.Memento).Distinct().ToList();
-
-            // QuickAccess情報もここに保存する
-            memento.QuickAccess = QuickAccessCollection.Current.CreateMemento();
 
             return memento;
         }
 
         // memento適用
-        public void Restore(Memento? memento)
+        public RestoreResult Restore(BookmarkCollectionMemento? memento)
         {
-            if (memento is null) return;
+            if (memento is null)
+            {
+                return RestoreResult.None;
+            }
 
-            QuickAccessCollection.Current.Restore(memento.QuickAccess);
-            if (memento.Nodes is not null && memento.Books is not null)
+            RestoreResult result = RestoreResult.None;
+
+            if (memento.QuickAccessLegacy is not null)
+            {
+                QuickAccessCollection.Current.Restore(memento.QuickAccessLegacy);
+                result |= RestoreResult.RestoreQuickAccess;
+            }
+
+            if (memento.Nodes is not null)
             {
                 var nodes = BookmarkNodeConverter.ConvertToTreeListNode(memento.Nodes) ?? CreateEmptyTree();
-                this.Load(nodes, memento.Books);
+                var books = memento.Nodes.Walk().Where(e => !e.IsFolder && e.Path is not null).Select(e => BookMemento.ParseWithProperties(e.Path!, e.Page, e.Props)).WhereNotNull().ToList();
+                this.Load(nodes, books);
+
+                result |= RestoreResult.RestoreBookmark;
+
+                // 互換用 : FileResolver 登録
+                if (books.Count != 0 && memento.Format?.CompareTo(new FormatVersion(BookmarkCollectionMemento.FormatName, VersionNumber.Ver45_Alpha4)) <= 0)
+                {
+                    var files = books.Select(e => e.Path).ToList();
+                    ProcessJobEngine.Current.AddJob("Processing bookmarks",
+                        () =>
+                        {
+                            FileResolver.Current.AddRangeArchivePath(files);
+                            Validated?.Invoke(this, EventArgs.Empty);
+                        });
+
+                    result |= RestoreResult.AddToFileResolver;
+                }
             }
 
-            // 互換用 : FileResolver 登録
-            if (memento.Books is not null && memento.Format?.CompareTo(new FormatVersion(BookmarkCollection.Memento.FormatName, VersionNumber.Ver45_Alpha4)) <= 0)
-            {
-                var files = memento.Books.Select(e => e.Path).ToList();
-                ProcessJobEngine.Current.AddJob("Processing bookmarks",
-                    () =>
-                    {
-                        FileResolver.Current.AddRangeArchivePath(files);
-                        Validated?.Invoke(this, EventArgs.Empty);
-                    });
-            }
+            return result;
+        }
+
+        [Flags]
+        public enum RestoreResult
+        {
+            None,
+            RestoreBookmark = 1 << 0,
+            RestoreQuickAccess = 1 << 1,
+            AddToFileResolver = 1 << 2,
         }
 
         #endregion
+    }
+
+
+    [Memento]
+    public class BookmarkCollectionMemento
+    {
+        public static string FormatName => Environment.SolutionName + ".Bookmark";
+
+        public FormatVersion? Format { get; set; }
+
+        public BookmarkNode? Nodes { get; set; }
+
+        #region Obsolete
+
+        [Obsolete] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public List<BookMemento>? Books { get; set; }
+
+        [JsonPropertyName("QuickAccess")] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public QuickAccessCollectionMemento? QuickAccessLegacy { get; set; }
+
+        #endregion
+
+        public BookmarkCollectionMemento()
+        {
+            Nodes = new BookmarkNode();
+        }
+
+
+        public void Save(string path, string? backupFileName)
+        {
+            Format = new FormatVersion(FormatName);
+
+            var json = JsonSerializer.SerializeToUtf8Bytes(this, UserSettingTools.GetSerializeOptions());
+            FileIO.WriteAllBytesDurable(path, json, backupFileName);
+        }
+
+        public static BookmarkCollectionMemento Load(string path)
+        {
+            using var stream = FileIO.OpenReadShared(path);
+            return Load(stream);
+        }
+
+        public static BookmarkCollectionMemento Load(Stream stream)
+        {
+            var memento = JsonSerializer.Deserialize<BookmarkCollectionMemento>(stream, UserSettingTools.GetDeserializeOptions());
+            if (memento is null) throw new FormatException();
+            return memento.Validate();
+        }
     }
 
 
@@ -670,7 +705,20 @@ namespace NeeView
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Path { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Color? Color { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public DateTime EntryTime { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Page { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Props { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Invalid { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<BookmarkNode>? Children { get; set; }
@@ -705,6 +753,8 @@ namespace NeeView
             if (source.Value is BookmarkFolder folder)
             {
                 node.Name = folder.Name;
+                node.Color = folder.Color;
+                node.EntryTime = folder.EntryTime;
                 node.Children = new List<BookmarkNode>();
                 foreach (var child in source)
                 {
@@ -715,7 +765,9 @@ namespace NeeView
             {
                 node.Name = bookmark.RawName;
                 node.Path = bookmark.Path;
-                node.EntryTime = bookmark.EntryTime;
+                node.Page = bookmark.Unit.Memento.Page;
+                node.Props = bookmark.Unit.Memento.ToPropertiesString();
+                node.Invalid = bookmark.IsUnlinked;
             }
             else
             {
@@ -732,6 +784,8 @@ namespace NeeView
                 var bookmarkFolder = new BookmarkFolder()
                 {
                     Name = source.Name,
+                    Color = source.Color,
+                    EntryTime = source.EntryTime
                 };
                 var node = new TreeListNode<IBookmarkEntry>(bookmarkFolder);
                 if (source.Children is not null)
@@ -756,7 +810,7 @@ namespace NeeView
                 var bookmark = new Bookmark(source.Path)
                 {
                     Name = source.Name ?? "",
-                    EntryTime = source.EntryTime
+                    IsUnlinked = source.Invalid,
                 };
                 var node = new TreeListNode<IBookmarkEntry>(bookmark);
                 return node;

@@ -1,13 +1,15 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System.Windows;
 
 namespace NeeView
 {
-    public class ImageDotKeepConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ImageDotKeepConfig : ObservableObject
     {
-        private bool _isEnabled;
-        private double _threshold = 1.0;
+        [DefaultEquality] private bool _isEnabled;
+        [DefaultEquality] private double _threshold = 1.0;
 
         [PropertyMember]
         public bool IsEnabled
@@ -20,7 +22,7 @@ namespace NeeView
         public double Threshold
         {
             get { return _threshold; }
-            set { SetProperty(ref _threshold, value); }
+            set { SetProperty(ref _threshold, AppMath.Round(value)); }
         }
 
 

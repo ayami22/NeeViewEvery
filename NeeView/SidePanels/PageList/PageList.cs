@@ -1,5 +1,5 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory;
 using NeeLaboratory.IO.Search;
 using NeeView.PageFrames;
 using System;
@@ -11,7 +11,7 @@ using System.Linq;
 
 namespace NeeView
 {
-    public class PageList : BindableBase
+    public class PageList : ObservableObject
     {
         static PageList() => Current = new PageList();
         public static PageList Current { get; }
@@ -25,6 +25,7 @@ namespace NeeView
         private ObservableCollection<Page>? _items;
         private bool _isPageMoved;
         private Book? _book;
+
 
         private PageList()
         {
@@ -114,7 +115,7 @@ namespace NeeView
             {
                 if (SetProperty(ref _pageSortModeClass, value))
                 {
-                    RaisePropertyChanged(nameof(PageSortModeList));
+                    OnPropertyChanged(nameof(PageSortModeList));
                 }
             }
         }
@@ -138,8 +139,8 @@ namespace NeeView
                     {
                         _items.CollectionChanged += Items_CollectionChanged;
                     }
-                    RaisePropertyChanged();
-                    RaisePropertyChanged(nameof(ValidCount));
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(ValidCount));
                     ValidateViewItems();
                 }
             }
@@ -236,6 +237,8 @@ namespace NeeView
 
         private void BookOperation_SelectedRangeChanged(object? sender, PageRangeChangedEventArgs e)
         {
+            if (AppState.Current.IsProcessingBook) return;
+
             RefreshSelectedItem();
         }
 
@@ -252,11 +255,11 @@ namespace NeeView
             var pages = BookOperation.Current.Control.Pages;
             Items = new ObservableCollection<Page>(pages);
 
-            RaisePropertyChanged(nameof(PlaceDisplayString));
+            OnPropertyChanged(nameof(PlaceDisplayString));
 
             PageSortModeClass = _book != null ? _book.PageSortModeClass : PageSortModeClass.Full;
             PageSortMode = PageSortModeClass.ValidatePageSortMode(Config.Current.BookSetting.SortMode);
-            RaisePropertyChanged(nameof(PageSortMode));
+            OnPropertyChanged(nameof(PageSortMode));
 
             RefreshSelectedItem();
 
@@ -406,6 +409,14 @@ namespace NeeView
         public void RaiseSearchBoxFocus()
         {
             SearchBoxFocus?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// 目次ON/OFF
+        /// </summary>
+        public void ToggleVisibleFoldersTree()
+        {
+            Config.Current.PageList.IsFolderTreeVisible = !Config.Current.PageList.IsFolderTreeVisible;
         }
 
 

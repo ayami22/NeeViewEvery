@@ -1,14 +1,20 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Effects;
 using NeeView.Windows.Property;
+using System;
+using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class ImageEffectConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ImageEffectConfig : ObservableObject
     {
-        private bool _isEnabled;
-        private EffectType _effectType = EffectType.Level;
-        private bool _isHsvMode;
+        [DefaultEquality] private bool _isEnabled;
+        [OrderedEquality] private EffectLayerCollection _layers = new EffectLayerCollection() { new EffectLayer() };
+
+        private EffectUnitCache _cache = new();
+
 
         /// <summary>
         /// エフェクト有効
@@ -20,63 +26,156 @@ namespace NeeView
             set { SetProperty(ref _isEnabled, value); }
         }
 
+
         /// <summary>
-        /// 適用するエフェクトの種類
+        /// エフェクトレイヤー
         /// </summary>
-        [PropertyMember]
+        [PropertyMapIgnore]
+        public EffectLayerCollection Layers
+        {
+            get { return _layers; }
+            set { SetProperty(ref _layers, value); }
+        }
+
+        #region Obsolete
+
+        [Obsolete, Alternative(null, 46, ErrorLevel = ScriptErrorLevel.Warning)]
+        [JsonIgnore]
+        public bool IsHsvMode { get; set; }
+
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore]
         public EffectType EffectType
         {
-            get { return _effectType; }
-            set { SetProperty(ref _effectType, value); }
+            get { return Layers[0].EffectType; }
+            set { Layers[0].EffectType = value; }
         }
 
-        /// <summary>
-        /// 色をHSV表示
-        /// </summary>
-        [PropertyMember]
-        public bool IsHsvMode
+        [Obsolete]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        [JsonPropertyName("EffectType")]
+        public EffectType EffectTypeLegacy { get; set; }
+
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public LevelEffectUnit LevelEffect
         {
-            get { return _isHsvMode; }
-            set { SetProperty(ref _isHsvMode, value); }
+            get => new();
+            set => _cache.Add(value);
         }
 
-        [PropertyMapLabel("EffectType.Level")]
-        public LevelEffectUnit LevelEffect { get; set; } = new LevelEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public HsvEffectUnit HsvEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Hsv")]
-        public HsvEffectUnit HsvEffect { get; set; } = new HsvEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public ColorSelectEffectUnit ColorSelectEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.ColorSelect")]
-        public ColorSelectEffectUnit ColorSelectEffect { get; set; } = new ColorSelectEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public BlurEffectUnit BlurEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Blur")]
-        public BlurEffectUnit BlurEffect { get; set; } = new BlurEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public BloomEffectUnit BloomEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Bloom")]
-        public BloomEffectUnit BloomEffect { get; set; } = new BloomEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public MonochromeEffectUnit MonochromeEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Monochrome")]
-        public MonochromeEffectUnit MonochromeEffect { get; set; } = new MonochromeEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public ColorToneEffectUnit ColorToneEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.ColorTone")]
-        public ColorToneEffectUnit ColorToneEffect { get; set; } = new ColorToneEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public SharpenEffectUnit SharpenEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Sharpen")]
-        public SharpenEffectUnit SharpenEffect { get; set; } = new SharpenEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public EmbossedEffectUnit EmbossedEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Embossed")]
-        public EmbossedEffectUnit EmbossedEffect { get; set; } = new EmbossedEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public PixelateEffectUnit PixelateEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Pixelate")]
-        public PixelateEffectUnit PixelateEffect { get; set; } = new PixelateEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public MagnifyEffectUnit MagnifyEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Magnify")]
-        public MagnifyEffectUnit MagnifyEffect { get; set; } = new MagnifyEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public RippleEffectUnit RippleEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Ripple")]
-        public RippleEffectUnit RippleEffect { get; set; } = new RippleEffectUnit();
+        [Obsolete, Alternative("nv.ImageEffect", 46, ErrorLevel = ScriptErrorLevel.Warning, IsFullName = true)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public SwirlEffectUnit SwirlEffect
+        {
+            get => new();
+            set => _cache.Add(value);
+        }
 
-        [PropertyMapLabel("EffectType.Swirl")]
-        public SwirlEffectUnit SwirlEffect { get; set; } = new SwirlEffectUnit();
+        public void SetCacheSource(EffectUnitCache cache)
+        {
+            _cache = cache;
+        }
+
+        public EffectUnitCache GetCacheEffects()
+        {
+            return _cache;
+        }
+
+        public EffectUnit? GetCacheEffect(Type? type)
+        {
+            return _cache.Get(type);
+        }
+
+        #endregion
     }
+
 }

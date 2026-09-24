@@ -1,6 +1,7 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.ComponentModel;
+using NeeLaboratory.IO;
 using NeeLaboratory.Linq;
-using NeeLaboratory.Windows.Input;
 using NeeView.Collections.Generic;
 using NeeView.Properties;
 using NeeView.Windows;
@@ -128,6 +129,9 @@ namespace NeeView
         public static readonly RoutedCommand OpenInPlaylistCommand = new("OpenInPlaylistCommand", typeof(FolderListBox));
         public static readonly RoutedCommand RegenerateThumbnailCommand = new("RegenerateThumbnailCommand", typeof(FolderListBox));
         public static readonly RoutedCommand SetThumbnailCommand = new("SetThumbnailCommand", typeof(FolderListBox));
+        public static readonly RoutedCommand BookmarkFolderPropertyCommand = new("BookmarkFolderPropertyCommand", typeof(FolderListBox));
+        public static readonly RoutedCommand BookmarkPropertyCommand = new("BookmarkPropertyCommand", typeof(FolderListBox));
+        public static readonly RoutedCommand FilePropertyCommand = new("FilePropertyCommand", typeof(FolderListBox));
 
         private static void InitializeCommandStatic()
         {
@@ -160,7 +164,11 @@ namespace NeeView
             this.ListBox.CommandBindings.Add(new CommandBinding(OpenInPlaylistCommand, OpenInPlaylistCommand_Execute));
             this.ListBox.CommandBindings.Add(new CommandBinding(RegenerateThumbnailCommand, RegenerateThumbnailCommand_Execute));
             this.ListBox.CommandBindings.Add(new CommandBinding(SetThumbnailCommand, SetThumbnailCommand_Execute, SetThumbnailCommand_CanExecute));
+            this.ListBox.CommandBindings.Add(new CommandBinding(BookmarkFolderPropertyCommand, BookmarkFolderPropertyCommand_Executed));
+            this.ListBox.CommandBindings.Add(new CommandBinding(BookmarkPropertyCommand, BookmarkPropertyCommand_Executed));
+            this.ListBox.CommandBindings.Add(new CommandBinding(FilePropertyCommand, FilePropertyCommand_Executed));
         }
+
 
         /// <summary>
         /// ブックマーク登録/解除可能？
@@ -175,15 +183,23 @@ namespace NeeView
         /// </summary>
         private void ToggleBookmark_Executed(object? sender, ExecutedRoutedEventArgs e)
         {
-            if (sender is ListBox { SelectedItem: FolderItem item })
+            if (sender is ListBox listBox && listBox.SelectedItem is FolderItem item)
             {
+                var paths = this.ListBox.SelectedItems.Cast<FolderItem>().Select(e => e.EntityPath).ToList();
+
                 if (BookmarkCollection.Current.Contains(item.EntityPath.SimplePath))
                 {
-                    BookmarkCollectionService.Remove(item.EntityPath);
+                    foreach (var path in paths)
+                    {
+                        BookmarkCollectionService.Remove(path);
+                    }
                 }
                 else
                 {
-                    BookmarkCollectionService.Add(item.EntityPath, null, false);
+                    foreach (var path in paths)
+                    {
+                        BookmarkCollectionService.Add(path, null, false);
+                    }
                 }
             }
         }
@@ -250,8 +266,8 @@ namespace NeeView
         /// <param name="e"></param>
         private void Cut_CanExecute(object? sender, CanExecuteRoutedEventArgs e)
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            e.CanExecute = Config.Current.System.IsFileWriteAccessEnabled && items != null && items.All(x => x.IsEditable && x.IsFileSystem());
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            e.CanExecute = Config.Current.System.IsFileWriteAccessEnabled && items != null && items.Count > 0 && items.All(x => x.IsEditable && x.IsFileSystem());
         }
 
         /// <summary>
@@ -261,7 +277,7 @@ namespace NeeView
         /// <param name="e"></param>
         public void Cut_Executed(object? sender, ExecutedRoutedEventArgs e)
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
             if (items != null && items.Any())
             {
                 CutToClipboard(items);
@@ -273,7 +289,7 @@ namespace NeeView
         /// </summary>
         private static void CutToClipboard(IEnumerable<FolderItem> items)
         {
-            var selectedItems = items.Where(e => !e.IsEmpty() && e.IsEditable && e.IsFileSystem()).ToList();
+            var selectedItems = items.Where(e => e.IsEditable && e.IsFileSystem()).ToList();
             if (selectedItems.Count == 0)
             {
                 return;
@@ -299,8 +315,8 @@ namespace NeeView
         /// <param name="e"></param>
         private void Copy_CanExecute(object? sender, CanExecuteRoutedEventArgs e)
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            e.CanExecute = items != null;
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            e.CanExecute = items != null && items.Count > 0 && items.All(e => !e.IsSystem());
         }
 
         /// <summary>
@@ -336,11 +352,18 @@ namespace NeeView
         private static async Task CopyToClipboard(IEnumerable<FolderItem> items, CancellationToken token)
         {
             var collection = new System.Collections.Specialized.StringCollection();
-            foreach (var item in items.Where(e => !e.IsEmpty()).Select(e => e.EntityPath.SimplePath).Where(e => new QueryPath(e).Scheme == QueryScheme.File))
+            foreach (var item in items.Where(e => !e.IsSystem()).Select(e => e.EntityPath.SimplePath).Where(e => new QueryPath(e).Scheme == QueryScheme.File))
             {
-                var entry = await ArchiveEntryUtility.CreateAsync(item, ArchiveHint.None, true, token);
-                var path = await entry.RealizeAsync(token);
-                collection.Add(path);
+                try
+                {
+                    var entry = await ArchiveEntryUtility.CreateAsync(item, ArchiveHint.None, true, token);
+                    var path = await entry.RealizeAsync(token);
+                    collection.Add(path);
+                }
+                catch (FileNotFoundException)
+                {
+                    collection.Add(item);
+                }
             }
 
             if (collection.Count == 0)
@@ -363,8 +386,8 @@ namespace NeeView
 
         private bool CopyToFolder_CanExecute()
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            return items != null; // && items.All(x => x.IsEditable);
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            return items != null && items.Count > 0 && items.All(e => !e.IsSystem());
         }
 
         public async void CopyToFolder_Execute(object? sender, ExecutedRoutedEventArgs e)
@@ -373,12 +396,12 @@ namespace NeeView
 
             try
             {
-                if (!Directory.Exists(folder.Path))
+                if (!FileIO.DirectoryExists(folder.Path))
                 {
                     throw new DirectoryNotFoundException();
                 }
 
-                var items = this.ListBox.SelectedItems.Cast<FolderItem>();
+                var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
                 if (items != null && items.Any())
                 {
                     ////Debug.WriteLine($"CopyToFolder: to {folder.Path}");
@@ -405,8 +428,8 @@ namespace NeeView
 
         private bool MoveToFolder_CanExecute()
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            return Config.Current.System.IsFileWriteAccessEnabled && items != null && items.All(x => x.IsEditable && x.IsFileSystem());
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            return Config.Current.System.IsFileWriteAccessEnabled && items != null && items.Count > 0 && items.All(x => x.IsEditable && x.IsFileSystem());
         }
 
         public async void MoveToFolder_Execute(object? sender, ExecutedRoutedEventArgs e)
@@ -415,12 +438,12 @@ namespace NeeView
 
             try
             {
-                if (!Directory.Exists(folder.Path))
+                if (!FileIO.DirectoryExists(folder.Path))
                 {
                     throw new DirectoryNotFoundException();
                 }
 
-                var items = this.ListBox.SelectedItems.Cast<FolderItem>();
+                var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
                 if (items != null && items.Any())
                 {
                     ////Debug.WriteLine($"MoveToFolder: to {folder.Path}");
@@ -440,8 +463,8 @@ namespace NeeView
 
         public void Remove_CanExecute(object? sender, CanExecuteRoutedEventArgs e)
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            e.CanExecute = items != null && _vm.FolderCollection is not PlaylistFolderCollection && items.All(x => x.CanRemove());
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            e.CanExecute = _vm.FolderCollection is not PlaylistFolderCollection && items != null && items.Count > 0 && items.All(x => x.CanRemove());
         }
 
         public async void Remove_Executed(object? sender, ExecutedRoutedEventArgs e)
@@ -467,7 +490,7 @@ namespace NeeView
             await RenameAsync();
         }
 
-        private async ValueTask RenameAsync()
+        private async Task RenameAsync()
         {
             var listBox = this.ListBox;
             if (listBox.SelectedItem is not FolderItem item) return;
@@ -515,20 +538,20 @@ namespace NeeView
         /// </summary>
         private void OpenExternalApp_CanExecute(object? sender, CanExecuteRoutedEventArgs e)
         {
-            e.CanExecute = CopyToFolder_CanExecute();
+            e.CanExecute = OpenExternalApp_CanExecute();
         }
 
         private bool OpenExternalApp_CanExecute()
         {
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
-            return items != null && items.All(x => x.IsEditable);
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
+            return items != null && items.Count > 0 && items.All(x => !x.IsSystem());
         }
 
         public void OpenExternalApp_Executed(object? sender, ExecutedRoutedEventArgs e)
         {
             if (e.Parameter is not ExternalApp externalApp) return;
 
-            var items = this.ListBox.SelectedItems.Cast<FolderItem>();
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
             if (items != null && items.Any())
             {
                 var paths = items.Select(x => x.TargetPath.SimplePath).ToList();
@@ -546,7 +569,7 @@ namespace NeeView
 
         public void OpenBook_Executed(object? sender, ExecutedRoutedEventArgs e)
         {
-            if (sender is ListBox { SelectedItem: FolderItem item } && !item.IsEmpty())
+            if (sender is ListBox { SelectedItem: FolderItem item } && !item.IsSystem())
             {
                 _vm.Model.LoadBook(item);
             }
@@ -575,13 +598,13 @@ namespace NeeView
         {
             if (sender is not ListBox listBox) return;
 
-            var items = listBox.SelectedItems.OfType<FolderItem>().Where(e => !e.IsEmpty());
+            var items = listBox.SelectedItems.OfType<FolderItem>().Where(e => !e.IsSystem());
             foreach (var item in items)
             {
                 item.ClearThumbnailCache();
             }
 
-            _thumbnailLoader?.Load();
+            _thumbnailLoader?.Load(true);
         }
 
         private void SetThumbnailCommand_CanExecute(object sender, CanExecuteRoutedEventArgs e)
@@ -615,45 +638,72 @@ namespace NeeView
                 }
                 // サムネイル更新
                 item.ClearThumbnailCache();
-                _thumbnailLoader?.Load();
+                _thumbnailLoader?.Load(true);
             }
         }
 
 
-        private RelayCommand? _NewFolderCommand;
-        public RelayCommand NewFolderCommand
+        private void FilePropertyCommand_Executed(object sender, ExecutedRoutedEventArgs e)
         {
-            get { return _NewFolderCommand = _NewFolderCommand ?? new RelayCommand(NewFolderCommand_Executed); }
+            if (sender is ListBox { SelectedItem: FolderItem item })
+            {
+                var path = item.TargetPath.SimplePath;
+                path = item.Attributes.AnyFlagFast(FolderItemAttribute.Bookmark | FolderItemAttribute.ArchiveEntry | FolderItemAttribute.Empty) ? ArchiveManager.Current.GetExistPathName(path) : path;
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    FileSystem.OpenProperty(Window.GetWindow(this), path);
+                }
+            }
         }
 
-        private void NewFolderCommand_Executed()
+        private void BookmarkFolderPropertyCommand_Executed(object sender, ExecutedRoutedEventArgs e)
+        {
+            if (sender is ListBox { SelectedItem: BookmarkFolderFolderItem item })
+            {
+                BookmarkFolderTools.ShowPropertyDialog(Window.GetWindow(this), item.BookmarkNode);
+            }
+        }
+
+        private void BookmarkPropertyCommand_Executed(object sender, ExecutedRoutedEventArgs e)
+        {
+            if (sender is ListBox { SelectedItem: BookmarkFolderItem item })
+            {
+                BookmarkTools.ShowPropertyDialog(Window.GetWindow(this), item.BookmarkNode);
+            }
+        }
+
+
+        [RelayCommand]
+        private void NewFolder()
         {
             _vm.Model.NewFolder();
         }
 
-        private RelayCommand? _AddBookmarkCommand;
-        public RelayCommand AddBookmarkCommand
-        {
-            get { return _AddBookmarkCommand = _AddBookmarkCommand ?? new RelayCommand(AddBookmarkCommand_Executed); }
-        }
-
-        private void AddBookmarkCommand_Executed()
+        [RelayCommand]
+        private void AddBookmark()
         {
             _vm.Model.AddBookmark();
+        }
+
+        [RelayCommand]
+        private void OpenBookmarkFolder(TagItem tag)
+        {
+            var path = new QueryPath(QueryScheme.Bookmark, tag.Node.Path);
+
+            SidePanelFrame.Current.SetVisibleBookmarkList(true, true, false);
+            var select = tag.SelectedItem is not null ? new FolderItemPosition(tag.SelectedItem) : null;
+            BookmarkFolderList.Current.RequestPlace(path, select, FolderSetPlaceOption.None);
         }
 
         #endregion
 
         #region DragDrop
 
-        public async ValueTask DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
+        public async Task DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
         {
-            var items = this.ListBox.SelectedItems
-                .Cast<FolderItem>()
-                .Where(x => !x.Attributes.HasFlag(FolderItemAttribute.Empty))
-                .ToList();
+            var items = this.ListBox.SelectedItems.Cast<FolderItem>().ToList();
 
-            if (!items.Any())
+            if (!items.Any() || items.Any(x => x.IsSystem()))
             {
                 e.Cancel = true;
                 return;
@@ -696,7 +746,7 @@ namespace NeeView
                 e.Data.SetText(text);
             }
 
-            await Task.CompletedTask;
+            e.DragCount = items.Count;
         }
 
         private void ListBox_PreviewDragEnter(object sender, DragEventArgs e)
@@ -754,8 +804,7 @@ namespace NeeView
                 return;
             }
 
-            var targetItem = (target.Item as ListBoxItem)?.Content as FolderItem;
-            var bookmarkNode = targetItem?.Source as TreeListNode<IBookmarkEntry>;
+            var bookmarkNode = GetTargetBookmarkNode(target);
             var delta = target.Delta;
             if (bookmarkNode is null)
             {
@@ -790,7 +839,12 @@ namespace NeeView
             {
                 e.Effects = Keyboard.Modifiers == ModifierKeys.Control ? DragDropEffects.Copy : DragDropEffects.Move;
 
-                var destination = ((target.Item as ListBoxItem)?.Content as FolderItem)?.Source as TreeListNode<IBookmarkEntry>;
+                var destination = GetTargetBookmarkNode(target);
+                if (destination is null)
+                {
+                    destination = ((target.Item as ListBoxItem)?.Content as FolderItem)?.Source as TreeListNode<IBookmarkEntry>;
+                }
+
                 if (destination is null)
                 {
                     return _vm.FolderCollection.ValidCount == 0;
@@ -814,6 +868,21 @@ namespace NeeView
             }
 
             return false;
+        }
+
+        private static TreeListNode<IBookmarkEntry>? GetTargetBookmarkNode(DropTargetItem target)
+        {
+            if (target.Item is ListBoxItem listBoxItem && listBoxItem.Content is FolderItem folderItem)
+            {
+                if (folderItem.IsParent() && target.IsOver)
+                {
+                    return BookmarkCollection.Current.FindNode(folderItem.TargetPath);
+                }
+
+                return folderItem.Source as TreeListNode<IBookmarkEntry>;
+            }
+
+            return null;
         }
 
         private List<TreeListNode<IBookmarkEntry>>? GetBookmarkEntryCollection(DragEventArgs e, bool copyMaybe)
@@ -1033,6 +1102,7 @@ namespace NeeView
             this.ListBox.ScrollIntoView(this.ListBox.SelectedItem);
             this.ListBox.UpdateLayout();
             this.ListBox.FocusSelectedItem(false);
+            this.ListBox.SetSelectedItems([this.ListBox.SelectedItem]);
 
             _thumbnailLoader?.Load();
 
@@ -1149,7 +1219,7 @@ namespace NeeView
         {
             if (Keyboard.Modifiers != ModifierKeys.None) return;
 
-            if (!Config.Current.Panels.OpenWithDoubleClick && !item.IsEmpty())
+            if (!Config.Current.Panels.OpenWithDoubleClick && !item.IsSystem())
             {
                 _vm.Model.LoadBook(item);
             }
@@ -1159,7 +1229,7 @@ namespace NeeView
         private void FolderListItem_MouseDoubleClick(object? sender, MouseButtonEventArgs e)
         {
             var item = (sender as ListBoxItem)?.Content as FolderItem;
-            if (Config.Current.Panels.OpenWithDoubleClick && item != null && !item.IsEmpty())
+            if (Config.Current.Panels.OpenWithDoubleClick && item != null && !item.IsSystem())
             {
                 _vm.Model.LoadBook(item);
             }
@@ -1226,6 +1296,11 @@ namespace NeeView
                 return;
             }
 
+            if (this.ListBox.SelectedItem is not FolderItem selectedItem)
+            {
+                return;
+            }
+
             // サブフォルダー読み込みの状態を更新
             var isDefaultRecursive = _vm.FolderCollection != null && _vm.FolderCollection.FolderParameter.IsFolderRecursive;
             item.UpdateIsRecursive(isDefaultRecursive);
@@ -1253,6 +1328,8 @@ namespace NeeView
                     contextMenu.Items.Add(new Separator());
                     contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Delete"), Command = RemoveCommand });
                     contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Rename"), Command = RenameCommand });
+                    contextMenu.Items.Add(new Separator());
+                    contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("Menu.Property"), Command = BookmarkFolderPropertyCommand });
                 }
                 else
                 {
@@ -1267,6 +1344,9 @@ namespace NeeView
                     contextMenu.Items.Add(new Separator());
                     contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.DeleteBookmark"), Command = RemoveCommand });
                     contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Rename"), Command = RenameCommand });
+                    // NOTE: BookmarkProperty は現状名前の変更だけなので無効
+                    //contextMenu.Items.Add(new Separator());
+                    //contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("Menu.Property"), Command = BookmarkPropertyCommand });
                 }
             }
             else if (item.Attributes.HasFlag(FolderItemAttribute.Empty))
@@ -1285,9 +1365,19 @@ namespace NeeView
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.OpenBook"), Command = OpenBookCommand });
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Subfolder"), Command = LoadWithRecursiveCommand, IsChecked = item.IsRecursive });
                 contextMenu.Items.Add(new Separator());
-                contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("Word.Bookmark"), Command = ToggleBookmarkCommand, IsChecked = BookmarkCollection.Current.Contains(item.EntityPath.SimplePath) });
+                contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("Word.Bookmark"), Command = ToggleBookmarkCommand, IsChecked = BookmarkCollection.Current.Contains(selectedItem.EntityPath.SimplePath) });
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.DeleteHistory"), Command = RemoveHistoryCommand });
                 contextMenu.Items.Add(new Separator());
+
+                if (item.Tags != null && item.Tags.Count > 0)
+                {
+                    foreach (var tag in item.Tags)
+                    {
+                        contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetFormatString("BookshelfItem.Menu.OpenBookmarkFolder", tag.Name), Command = OpenBookmarkFolderCommand, CommandParameter = tag });
+                    }
+                    contextMenu.Items.Add(new Separator());
+                }
+
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Explorer"), Command = OpenExplorerCommand });
                 contextMenu.Items.Add(ExternalAppCollectionUtility.CreateExternalAppItem(TextResources.GetString("OpenExternalAppAsCommand.Menu"), OpenExternalApp_CanExecute(), OpenExternalAppCommand, OpenExternalAppDialogCommand));
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Cut"), Command = CutCommand });
@@ -1298,16 +1388,17 @@ namespace NeeView
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Delete"), Command = RemoveCommand });
                 contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Rename"), Command = RenameCommand });
                 contextMenu.Items.Add(new Separator());
-                var menu = new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.Thumbnail"), IsEnabled = item.CanThumbnail() };
-                menu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.SetThumbnail"), Command = SetThumbnailCommand });
-                menu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.RegenerateThumbnail"), Command = RegenerateThumbnailCommand });
-                contextMenu.Items.Add(menu);
+                contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.SetThumbnail"), Command = SetThumbnailCommand });
+                contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.RegenerateThumbnail"), Command = RegenerateThumbnailCommand });
 
                 if (item.IsPlaylist)
                 {
                     contextMenu.Items.Add(new Separator());
                     contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("BookshelfItem.Menu.OpenInPlaylist"), Command = OpenInPlaylistCommand });
                 }
+
+                contextMenu.Items.Add(new Separator());
+                contextMenu.Items.Add(new MenuItem() { Header = TextResources.GetString("Menu.Property"), Command = FilePropertyCommand });
             }
         }
 
@@ -1389,4 +1480,5 @@ namespace NeeView
             throw new NotImplementedException();
         }
     }
+
 }

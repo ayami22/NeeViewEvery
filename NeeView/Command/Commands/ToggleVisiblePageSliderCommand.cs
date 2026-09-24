@@ -1,6 +1,5 @@
 ﻿using NeeView.Properties;
-using System;
-using System.Globalization;
+using NeeView.Windows;
 using System.Windows.Data;
 
 
@@ -12,28 +11,32 @@ namespace NeeView
         {
             this.Group = TextResources.GetString("CommandGroup.Window");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(SliderConfig.IsEnabled)) { Source = Config.Current.Slider };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return Config.Current.Slider.IsEnabled ? TextResources.GetString("ToggleVisiblePageSliderCommand.Off") : TextResources.GetString("ToggleVisiblePageSliderCommand.On");
+            var state = CommandElementTools.GetState(e, Config.Current.Slider.IsEnabled, MainWindow.Current.IsPageSliderVisible);
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
+            var state = CommandElementTools.GetState(e, Config.Current.Slider.IsEnabled, MainWindow.Current.IsPageSliderVisible);
+            if (e.ByMenu)
             {
-                Config.Current.Slider.IsEnabled = Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture);
+                Config.Current.Slider.IsEnabled = state;
             }
             else
             {
-                Config.Current.Slider.IsEnabled = !Config.Current.Slider.IsEnabled;
+                MainWindowModel.Current.SetPageSliderVisible(state.ToStateRequest());
             }
         }
     }

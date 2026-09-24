@@ -13,24 +13,29 @@ namespace NeeView
             this.Group = TextResources.GetString("CommandGroup.Panel");
             this.ShortCutKey = new ShortcutKey("H");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(SidePanelFrame.IsVisibleHistoryList)) { Source = SidePanelFrame.Current };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return SidePanelFrame.Current.IsVisibleHistoryList ? TextResources.GetString("ToggleVisibleHistoryListCommand.Off") : TextResources.GetString("ToggleVisibleHistoryListCommand.On");
+            var state = CommandElementTools.GetState(e, SidePanelFrame.Current.GetVisibleHistoryList(e.ByMenu));
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
+            var toggleMode = CommandTools.GetToggleMode(e);
+
+            if (toggleMode != ToggleMode.Toggle)
             {
-                SidePanelFrame.Current.SetVisibleHistoryList(Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture), true, true);
+                SidePanelFrame.Current.SetVisibleHistoryList(toggleMode == ToggleMode.On, true, true);
             }
             else
             {

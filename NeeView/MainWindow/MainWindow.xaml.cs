@@ -2,7 +2,6 @@
 
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
-using NeeView.Interop;
 using NeeView.Native;
 using NeeView.Setting;
 using NeeView.Threading;
@@ -11,10 +10,14 @@ using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace NeeView
 {
@@ -22,7 +25,7 @@ namespace NeeView
     /// MainWindow.xaml の相互作用ロジック
     /// </summary>
     [LocalDebug]
-    public partial class MainWindow : Window, IDpiScaleProvider, IHasWindowController, INotifyMouseHorizontalWheelChanged, IHasRenameManager, IMainViewWindow, IWindowProcedure
+    public partial class MainWindow : Window, IDpiScaleProvider, IHasWindowController, IHasRenameManager, IMainViewWindow, IWindowProcedure
     {
         private static MainWindow? _current;
         public static MainWindow Current => _current ?? throw new InvalidOperationException();
@@ -42,6 +45,9 @@ namespace NeeView
         private readonly MediaControl _mediaControl;
         private readonly MouseActivate _mouseActivate;
 
+        private readonly Messenger _visibleAtOnceMessenger = new();
+
+
         public MainWindow()
         {
             NVInterop.NVFpReset();
@@ -60,20 +66,24 @@ namespace NeeView
             DragDropHelper.AttachDragOverTerminator(this);
 
             // Window状態初期化
+            Trace.WriteLine("Initialize WindowShapeSnap");
             InitializeWindowShapeSnap();
 
             // win proc
             _windowProcedure = new WindowProcedure(this);
 
+            Trace.WriteLine("Initialize WindowStateManager");
             _windowStateManager = new WindowStateManager(this);
             _windowController = new MainWindowController(this, _windowStateManager);
 
+            Trace.WriteLine("Initialize ContextMenuWatcher");
             ContextMenuWatcher.Initialize();
 
-            var mouseHorizontalWheel = new MouseHorizontalWheelService(this);
-            mouseHorizontalWheel.MouseHorizontalWheelChanged += (s, e) => MouseHorizontalWheelChanged?.Invoke(s, e);
+            Trace.WriteLine("Initialize MouseHorizontalWheelService");
+            MouseHorizontalWheelService.SubscribeHorizontalWheelEvent(this);
 
             // 固定画像初期化
+            Trace.WriteLine("Initialize StaticImages");
             ThumbnailResource.InitializeStaticImages();
             _ = FileIconCollection.Current.InitializeAsync();
 
@@ -84,6 +94,7 @@ namespace NeeView
             //ContentDropManager.Current.SetDragDropEvent(MainView);
 
             // ViewComponent
+            Trace.WriteLine("Initialize MainViewComponent");
             MainViewComponent.Initialize();
             _viewComponent = MainViewComponent.Current;
 
@@ -93,10 +104,10 @@ namespace NeeView
 
             MainViewManager.Initialize(_viewComponent, this.MainViewSocket);
 
-            MainWindowModel.Initialize(_windowController);
+            MainWindowModel.Initialize(_windowController, _visibleAtOnceMessenger);
 
             // MainWindow : ViewModel
-            _vm = new MainWindowViewModel(MainWindowModel.Current);
+            _vm = new MainWindowViewModel(MainWindowModel.Current, _visibleAtOnceMessenger);
             this.DataContext = _vm;
 
             _vm.FocusMainViewCall += (s, e) => _viewComponent.RaiseFocusMainViewRequest();
@@ -111,43 +122,42 @@ namespace NeeView
                 IsLeftButtonDownEnabled = false,
                 IsRightButtonDownEnabled = false,
                 IsVerticalWheelEnabled = false,
+                //IsHorizontalWheelEnabled = false, // NOTE: チルトホイールはWPFコントロールで使用されておらず衝突の可能性がない
                 IsMouseEventTerminated = false
             };
             RoutedCommandTable.Current.AddMouseInput(new MouseInput(mouseContext));
 
             // サイドパネル初期化
+            Trace.WriteLine("Initialize CustomLayoutPanelManager");
             CustomLayoutPanelManager.Initialize();
 
             // 各コントロールとモデルを関連付け
             _mediaControl = new MediaControl();
             this.PageSliderView.Source = PageSlider.Current;
             this.MediaControlView.Source = _mediaControl;
-            this.ThumbnailListArea.Source = ThumbnailList.Current;
+            this.FilmStripArea.Source = FilmStrip.Current;
             this.MenuBar.Source = new MenuBar(_windowStateManager);
             this.AddressBar.Source = new AddressBar();
 
             _vm.MenuAutoHideDescription.SetMenuBar(this.MenuBar.Source);
 
-            Config.Current.MenuBar.AddPropertyChanged(nameof(MenuBarConfig.IsHideMenu),
+            Config.Current.MenuBar.SubscribePropertyChanged(nameof(MenuBarConfig.IsHideMenu),
                 (s, e) => DirtyMenuAreaLayout());
 
-            MainWindowModel.Current.AddPropertyChanged(nameof(MainWindowModel.CanHideMenu),
+            MainWindowModel.Current.SubscribePropertyChanged(nameof(MainWindowModel.CanHideMenu),
                 (s, e) => DirtyMenuAreaLayout());
 
-            MainWindowModel.Current.AddPropertyChanged(nameof(MainWindowModel.CanHidePageSlider),
+            MainWindowModel.Current.SubscribePropertyChanged(nameof(MainWindowModel.CanHidePageSlider),
                 (s, e) => DirtyPageSliderLayout());
 
-            Config.Current.Slider.AddPropertyChanged(nameof(SliderConfig.IsEnabled),
+            Config.Current.Slider.SubscribePropertyChanged(nameof(SliderConfig.IsEnabled),
                 (s, e) => DirtyPageSliderLayout());
 
-            Config.Current.FilmStrip.AddPropertyChanged(nameof(FilmStripConfig.IsEnabled),
-                (s, e) => DirtyThumbnailListLayout());
+            Config.Current.FilmStrip.SubscribePropertyChanged(nameof(FilmStripConfig.IsEnabled),
+                (s, e) => DirtyFilmStripLayout());
 
-            Config.Current.FilmStrip.AddPropertyChanged(nameof(FilmStripConfig.IsHideFilmStrip),
-                (s, e) => DirtyThumbnailListLayout());
-
-            ThumbnailList.Current.VisibleEvent +=
-                ThumbnailList_Visible;
+            Config.Current.FilmStrip.SubscribePropertyChanged(nameof(FilmStripConfig.IsHideFilmStrip),
+                (s, e) => DirtyFilmStripLayout());
 
             _viewComponent.PageFrameBoxPresenter.SubscribePageFrameBoxChanged(
                 (s, e) => DirtyPageSliderLayout());
@@ -168,12 +178,11 @@ namespace NeeView
                 }
             });
 
-
-
             _windowController.SubscribePropertyChanged(nameof(MainWindowController.AutoHideMode),
                 (s, e) => AutoHideModeChanged());
 
             // initialize routed commands
+            Trace.WriteLine("Initialize RoutedCommandTable");
             RoutedCommandTable.Current.UpdateInputGestures();
 
             // watch menu bar visibility
@@ -190,6 +199,7 @@ namespace NeeView
             this.PreviewStylusDown += MainWindow_PreviewStylusDown;
 
             // mouse activate
+            Trace.WriteLine("Mouse activate");
             _mouseActivate = new MouseActivate(this);
 
             // key event for window
@@ -205,27 +215,26 @@ namespace NeeView
             CompositionTarget.Rendering += OnRendering;
 
             // message layer space
+            Trace.WriteLine("Initialize MessageLayerSpace");
             InitializeMessageLayerSpace();
 
             // page caption
+            Trace.WriteLine("Initialize PageCaption");
             InitializePageCaption();
 
             // side panel quick hide
             this.MainViewPanelRect.PreviewMouseDown += (s, e) => _vm.AllPanelHideAtOnce();
             this.MainViewPanelRect.PreviewMouseWheel += (s, e) => _vm.AllPanelHideAtOnce();
 
+            AppState.Current.SubscribePropertyChanged(nameof(AppState.IsHideWindow), (s, e) => AppStateTools.FlushWindowState(this));
+
             // 開発用初期化
             Debug_Initialize();
 
             Debug.WriteLine($"App.MainWindow.Initialize.Done: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
+            Trace.WriteLine("App.MainWindow.Initialize Done");
         }
 
-
-        /// <summary>
-        /// マウス水平ホイールイベント
-        /// </summary>
-        [Subscribable]
-        public event MouseWheelEventHandler? MouseHorizontalWheelChanged;
 
         /// <summary>
         /// キー入力イベント購読
@@ -244,15 +253,26 @@ namespace NeeView
 
         public WindowController WindowController => _windowController;
 
+        public bool IsFilmStripVisible { get; private set; }
+
+        public bool IsPageSliderVisible { get; private set; }
+
+        public bool IsAddressBarVisible { get; private set; }
+
 
         #region 初期化処理
 
         /// <summary>
         /// Window状態初期設定 
         /// </summary>
-        private static void InitializeWindowShapeSnap()
+        public static void InitializeWindowShapeSnap()
         {
             var state = Config.Current.Window.State;
+
+            if (Config.Current.Window.WindowPlacement != null)
+            {
+                state = Config.Current.Window.WindowPlacement.WindowStateEx;
+            }
 
             if (App.Current.Option.IsResetPlacement == SwitchOption.on)
             {
@@ -310,7 +330,14 @@ namespace NeeView
         /// <param name="e"></param>
         private void RestoreWindowCommand_Execute(object sender, ExecutedRoutedEventArgs e)
         {
-            SystemCommands.RestoreWindow(this);
+            if (_windowStateManager.CurrentState == WindowStateEx.FullDesktop)
+            {
+                _windowStateManager.SetWindowState(WindowStateEx.Normal);
+            }
+            else
+            {
+                SystemCommands.RestoreWindow(this);
+            }
         }
 
         /// <summary>
@@ -345,12 +372,41 @@ namespace NeeView
 
             try
             {
-                Config.Current.Window.LastState = _windowStateManager.ResumeState;
-                Config.Current.Window.WindowPlacement = _windowStateManager.StoreWindowPlacement(Config.Current.Window.IsRestoreAeroSnapPlacement);
+                if (Config.Current.StartUp.IsRestoreWindowPlacement)
+                {
+                    Config.Current.Window.LastState = _windowStateManager.CurrentState.IsExtend ? _windowStateManager.ResumeState : WindowStateEx.Normal;
+                    Config.Current.Window.WindowPlacement = _windowStateManager.StoreWindowPlacement(Config.Current.Window.IsRestoreAeroSnapPlacement);
+                }
+                else
+                {
+                    Config.Current.Window.LastState = WindowStateEx.Normal;
+                    Config.Current.Window.WindowPlacement = null;
+                }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine(ex.Message);
+            }
+        }
+
+        // ウィンドウ座標の復元
+        private void InitializeWindowPlace()
+        {
+            if (App.Current.Option.IsTray == SwitchOption.on)
+            {
+                try
+                {
+                    Config.Current.Window.FreezeWindowState = true;
+                    _windowStateManager.SetWindowState(WindowStateEx.Minimized);
+                }
+                finally
+                {
+                    Config.Current.Window.FreezeWindowState = false;
+                }
+            }
+            else
+            {
+                RestoreWindowPlacement();
             }
         }
 
@@ -368,7 +424,7 @@ namespace NeeView
 
             if (placement != null && placement.IsValid())
             {
-                placement = placement.WithState(state.ToWindowState(), state.IsFullScreen());
+                placement = placement.WithState(state);
 
                 _windowStateManager.ResumeState = Config.Current.Window.LastState;
                 _windowStateManager.RestoreWindowPlacement(placement);
@@ -388,6 +444,11 @@ namespace NeeView
         /// </summary>
         private void OnRendering(object? sender, EventArgs e)
         {
+            if (AppState.Current.IsSuspended)
+            {
+                return;
+            }
+
             LayoutFrame();
         }
 
@@ -400,23 +461,26 @@ namespace NeeView
 
             if (App.Current.Resources["Window.Background"] is SolidColorBrush brush)
             {
+                Trace.WriteLine("Win32 Background Brushes");
                 // Win32 の背景ブラシを設定して起動時のちらつきを軽減するテスト
                 var hwnd = new WindowInteropHelper(this).Handle;
-                int color = brush.Color.B << 16 | brush.Color.G << 8 | brush.Color.R;
-                IntPtr blackBrush = NativeMethods.CreateSolidBrush(color);
-                const int GCLP_HBRBACKGROUND = -10;
-                NativeMethods.SetClassLongPtr(hwnd, GCLP_HBRBACKGROUND, blackBrush);
-                NativeMethods.InvalidateRect(hwnd, IntPtr.Zero, true);
+                uint color = (uint)(brush.Color.B << 16 | brush.Color.G << 8 | brush.Color.R);
+                IntPtr blackBrush = PInvoke.CreateSolidBrush((COLORREF)color);
+                PInvoke.SetClassLongPtr((HWND)hwnd, GET_CLASS_LONG_INDEX.GCLP_HBRBACKGROUND, blackBrush);
+                PInvoke.InvalidateRect((HWND)hwnd, null, true);
             }
 
             // Chrome の情報を最新にする
+            Trace.WriteLine("Refresh window state");
             _windowController.Refresh();
 
             // ウィンドウ座標の復元
-            // NOTE: NativeMethods.SetWindowPlacement() を呼ぶとLoadedイベントが発生する。WindowPlacementの処理順番に注意
-            RestoreWindowPlacement();
+            // NOTE: PInvoke.SetWindowPlacement() を呼ぶとLoadedイベントが発生する。WindowPlacementの処理順番に注意
+            Trace.WriteLine("Initialize window place");
+            InitializeWindowPlace();
 
             Debug.WriteLine($"App.MainWindow.SourceInitialized.Done: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
+            Trace.WriteLine("App.MainWindow.SourceInitialized Done");
         }
 
         private void MainWindow_SourceInitialized(object sender, EventArgs e)
@@ -432,16 +496,20 @@ namespace NeeView
 
             _dpiProvider.SetDipScale(VisualTreeHelper.GetDpi(this));
 
+            Trace.WriteLine("Initialize PendingItemManager");
             PendingItemManager.Initialize(this);
 
+            Trace.WriteLine("Update MainViewManager");
             MainViewManager.Current.Update(false);
 
             // レイアウト更新
             DirtyWindowLayout();
 
             // WinProc登録
+            Trace.WriteLine("Initialize SystemDeviceWatcher");
             SystemDeviceWatcher.Current.Initialize(this);
 
+            Trace.WriteLine("ViewModel.Loaded");
             _vm.Loaded();
 
             if (InputGestureDisplayString.ErrorMessages.Count > 0)
@@ -457,7 +525,8 @@ namespace NeeView
                 this.Activate();
             }
 
-            Trace.WriteLine($"App.MainWindow.Loaded.Done: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
+            Debug.WriteLine($"App.MainWindow.Loaded.Done: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
+            Trace.WriteLine("App.MainWindow.Loaded Done");
         }
 
         // ウィンドウコンテンツ表示開始
@@ -465,6 +534,7 @@ namespace NeeView
         {
             Debug.WriteLine($"App.MainWindow.ContentRendered: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
 
+            Trace.WriteLine("ViewModel.ContentRenderedAsync");
             await _vm.ContentRenderedAsync();
 
             // focus
@@ -474,6 +544,7 @@ namespace NeeView
             }
 
             Debug.WriteLine($"App.MainWindow.ContentRendered.Done: {App.Current.Stopwatch.ElapsedMilliseconds}ms");
+            Trace.WriteLine("App.MainWindow.ContentRendered Done");
 
             // 初回起動ダイアログ
             if (!Config.Current.System.IsLoadedSettings)
@@ -584,6 +655,16 @@ namespace NeeView
 
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            // タスクトレイ常駐の場合は終了キャンセル
+            // ただし Shift キーがおされている場合はそのまま終了する
+            if (AppState.Current.IsTaskTrayEnabled && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.None)
+            {
+                Trace.WriteLine($"Window.Closing Canceled: To Hide.");
+                _ = AppState.Current.SuspendAsync(CancellationToken.None);
+                e.Cancel = true;
+                return;
+            }
+
             Trace.WriteLine($"Window.Closing:");
             FinalizeMainWindow();
         }
@@ -605,6 +686,9 @@ namespace NeeView
             _vm.IsClosing = true;
 
             Trace.WriteLine($"Window.FinalizeMainWindow:");
+
+            // スライドショー停止
+            SlideShow.Current.Stop();
 
             // ブック読み込み要求無効化
             BookHub.Current.IsEnabled = false;
@@ -640,6 +724,21 @@ namespace NeeView
             StoreWindowPlacement();
         }
 
+        private void FilmStripArea_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            IsFilmStripVisible = (bool)e.NewValue;
+        }
+
+        private void PageSliderView_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            IsPageSliderVisible = (bool)e.NewValue;
+        }
+
+        private void AddressBar_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            IsAddressBarVisible = (bool)e.NewValue;
+        }
+
         #endregion
 
         #region メニューエリア、ステータスエリアマウスオーバー監視
@@ -660,7 +759,7 @@ namespace NeeView
 
         private bool _isDirtyMenuAreaLayout;
         private bool _isDirtyPageSliderLayout;
-        private bool _isDirtyThumbnailListLayout;
+        private bool _isDirtyFilmStripLayout;
 
         /// <summary>
         /// 自動非表示モードが変更されたときの処理
@@ -683,7 +782,7 @@ namespace NeeView
         {
             _isDirtyMenuAreaLayout = true;
             _isDirtyPageSliderLayout = true;
-            _isDirtyThumbnailListLayout = true;
+            _isDirtyFilmStripLayout = true;
         }
 
         /// <summary>
@@ -700,15 +799,15 @@ namespace NeeView
         private void DirtyPageSliderLayout()
         {
             _isDirtyPageSliderLayout = true;
-            _isDirtyThumbnailListLayout = true; // フィルムストリップも更新
+            _isDirtyFilmStripLayout = true; // フィルムストリップも更新
         }
 
         /// <summary>
         /// フィルムストリップ更新要求
         /// </summary>
-        private void DirtyThumbnailListLayout()
+        private void DirtyFilmStripLayout()
         {
-            _isDirtyThumbnailListLayout = true;
+            _isDirtyFilmStripLayout = true;
         }
 
 
@@ -752,7 +851,7 @@ namespace NeeView
         private void UpdateStatusAreaLayout()
         {
             UpdatePageSliderLayout();
-            UpdateThumbnailListLayout();
+            UpdateFilmStripLayout();
         }
 
         /// <summary>
@@ -797,40 +896,29 @@ namespace NeeView
         /// <summary>
         /// フィルムストリップレイアウト更新
         /// </summary>
-        private void UpdateThumbnailListLayout()
+        private void UpdateFilmStripLayout()
         {
-            if (!_isDirtyThumbnailListLayout) return;
-            _isDirtyThumbnailListLayout = false;
+            if (!_isDirtyFilmStripLayout) return;
+            _isDirtyFilmStripLayout = false;
 
             bool isPageSliderDock = !MainWindowModel.Current.CanHidePageSlider;
-            bool isThumbnailListDock = !Config.Current.FilmStrip.IsHideFilmStrip && isPageSliderDock;
+            bool isFilmStripDock = !MainWindowModel.Current.CanHideFilmStrip && isPageSliderDock;
 
-            if (isThumbnailListDock)
+            if (isFilmStripDock)
             {
-                this.LayerThumbnailListSocket.Content = null;
-                this.DockThumbnailListSocket.Content = this.ThumbnailListArea;
-                this.ThumbnailListArea.IsBackgroundOpacityEnabled = false;
+                this.LayerFilmStripSocket.Content = null;
+                this.DockFilmStripSocket.Content = this.FilmStripArea;
+                this.FilmStripArea.IsBackgroundOpacityEnabled = false;
             }
             else
             {
-                this.DockThumbnailListSocket.Content = null;
-                this.LayerThumbnailListSocket.Content = this.ThumbnailListArea;
-                this.ThumbnailListArea.IsBackgroundOpacityEnabled = true;
+                this.DockFilmStripSocket.Content = null;
+                this.LayerFilmStripSocket.Content = this.FilmStripArea;
+                this.FilmStripArea.IsBackgroundOpacityEnabled = true;
             }
 
             // フィルムストリップ
-            this.ThumbnailListArea.Visibility = Config.Current.FilmStrip.IsEnabled && !PageFrameBoxPresenter.Current.IsMedia ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        private void ThumbnailList_Visible(object? sender, VisibleEventArgs e)
-        {
-            _vm.StatusAutoHideDescription.VisibleOnce(true);
-            _vm.ThumbnailListAutoHideDescription.VisibleOnce(true);
-
-            if (e.IsFocus)
-            {
-                ThumbnailList.Current.FocusAtOnce();
-            }
+            this.FilmStripArea.Visibility = Config.Current.FilmStrip.IsEnabled && !PageFrameBoxPresenter.Current.IsMedia ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void InitializeMessageLayerSpace()
@@ -875,7 +963,13 @@ namespace NeeView
             this.LayerStatusArea.MouseLeave +=
                 (s, e) => UpdatePageCaptionVisibility();
 
-            _vm.AddPropertyChanged(nameof(_vm.Title),
+            this.PageSliderView.IsVisibleChanged +=
+                (s, e) => UpdatePageCaptionVisibility((bool)e.NewValue);
+
+            this.FilmStripArea.IsVisibleChanged +=
+                (s, e) => UpdatePageCaptionVisibility((bool)e.NewValue);
+
+            _vm.PageTitle.SubscribePropertyChanged(nameof(_vm.PageTitle.Title),
                 (s, e) => UpdatePageCaptionVisibility());
 
             ContextMenuWatcher.ContextMenuClosing +=
@@ -902,7 +996,7 @@ namespace NeeView
             this.PageCaption.Margin = new Thickness(margin, margin, margin, margin + space);
         }
 
-        private void UpdatePageCaptionVisibility()
+        private void UpdatePageCaptionVisibility(bool displayAtOnce = false)
         {
             if (ContextMenuWatcher.TargetElement != null)
             {
@@ -910,7 +1004,7 @@ namespace NeeView
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(_vm.Title))
+            if (string.IsNullOrWhiteSpace(_vm.PageTitle.Title))
             {
                 LocalDebug.WriteLine($"PageTitle is empty");
                 _pageCaptionVisibility.SetDelayVisibility(Visibility.Collapsed, 0, NeeView.Windows.Data.DelayValueOverwriteOption.Force);
@@ -925,6 +1019,10 @@ namespace NeeView
                 }
                 else
                 {
+                    if (displayAtOnce)
+                    {
+                        _pageCaptionVisibility.SetDelayVisibility(Visibility.Visible, 0);
+                    }
                     _pageCaptionVisibility.SetDelayVisibility(Visibility.Collapsed, (int)(Config.Current.AutoHide.AutoHideDelayTime * 1000));
                 }
             }
@@ -958,7 +1056,8 @@ namespace NeeView
         [Conditional("DEBUG")]
         private static void Debug_Initialize()
         {
-            DebugGesture.Initialize();
+            Trace.WriteLine("Initialize Debug");
+            DebugGesture.Initialize(App.Current.MainWindow);
         }
 
         #endregion

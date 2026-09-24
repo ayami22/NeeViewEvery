@@ -1,13 +1,15 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class PageViewRecorderConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PageViewRecorderConfig : ObservableObject
     {
-        private bool _isSavePageViewRecord;
-        private string? _pageViewRecordFilePath;
+        [DefaultEquality] private bool _isSavePageViewRecord;
+        [DefaultEquality] private string? _pageViewRecordFilePath;
 
         // 履歴を保存するか
         [PropertyMember]

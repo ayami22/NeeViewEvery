@@ -1,11 +1,11 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Text;
 using NeeView.Windows.Property;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Linq;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -13,39 +13,44 @@ using System.Windows.Media;
 
 namespace NeeView
 {
-    public class BookConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class BookConfig : ObservableObject
     {
         public static StringCollection DefaultExcludeRegexes { get; } = new StringCollection("^__MACOSX$;^\\.DS_Store$");
 
-        private double _wideRatio = 1.0;
-        private StringCollection _excludeRegexes = (StringCollection)DefaultExcludeRegexes.Clone();
-        private PageEndAction _pageEndAction;
-        private bool _resetNextBookPage = true;
-        private bool _isPrioritizeBookMove = false;
-        private bool _isPrioritizePageMove = true;
-        private bool _isReadyToPageMove;
-        private bool _isNotifyPageLoop;
-        private bool _isConfirmRecursive;
-        private double _contentSpace = -1.0;
-        private double _frameSpace = -1.0;
-        private string? _terminalSound;
-        private bool _isAutoRecursive = false;
-        private FolderSortOrder _folderSortOrder = FolderSortOrder.First;
-        private bool _resetPageWhenRandomSort;
-        private bool _isInsertDummyPage;
-        private bool _isInsertDummyFirstPage = false;
-        private bool _isInsertDummyLastPage = true;
-        private Color _dummyPageColor = Colors.White;
-        private bool _isPanorama;
-        private PageFrameOrientation _orientation = PageFrameOrientation.Horizontal;
-        private double _dividePageRate = 0.5;
-        private bool _isStaticWidePage;
-        private WidePageStretch _widePageStretch = WidePageStretch.UniformHeight;
-        private WidePageVerticalAlignment _widePageVerticalAlignment = WidePageVerticalAlignment.Center;
-        private Color _loadingPageColor = Color.FromRgb(0xE0, 0xE0, 0xE0);
-        private string _bookThumbnailFileName = "folder.jpg";
-        private int _bookThumbnailDepth = 2;
-        private readonly RegexCollectionCache _excludeRegexCache = new();
+        [DefaultEquality] private double _wideRatio = 1.0;
+        [DefaultEquality] private StringCollection _excludeRegexes = (StringCollection)DefaultExcludeRegexes.Clone();
+        [DefaultEquality] private PageEndAction _pageEndAction;
+        [DefaultEquality] private ResetNextBookPageMode _resetNextBookPageMode = ResetNextBookPageMode.Continue;
+        [DefaultEquality] private bool _isPrioritizeBookMove = false;
+        [DefaultEquality] private bool _isPrioritizePageMove = true;
+        [DefaultEquality] private bool _isReadyToPageMove;
+        [DefaultEquality] private bool _isNotifyPageLoop;
+        [DefaultEquality] private bool _isConfirmRecursive;
+        [DefaultEquality] private double _contentSpace = -1.0;
+        [DefaultEquality] private double _frameSpace = -1.0;
+        [DefaultEquality] private string? _terminalSound;
+        [DefaultEquality] private bool _isAutoRecursive = false;
+        [DefaultEquality] private FolderSortOrder _folderSortOrder = FolderSortOrder.First;
+        [DefaultEquality] private bool _resetPageWhenRandomSort;
+        [DefaultEquality] private bool _isInsertDummyPage;
+        [DefaultEquality] private bool _isInsertDummyFirstPage = false;
+        [DefaultEquality] private bool _isInsertDummyLastPage = true;
+        [DefaultEquality] private Color _dummyPageColor = Colors.White;
+        [DefaultEquality] private bool _isPanorama;
+        [DefaultEquality] private PageFrameOrientation _orientation = PageFrameOrientation.Horizontal;
+        [DefaultEquality] private double _dividePageRate = 0.5;
+        [DefaultEquality] private bool _isStaticWidePage;
+        [DefaultEquality] private WidePageStretch _widePageStretch = WidePageStretch.UniformHeight;
+        [DefaultEquality] private WidePageVerticalAlignment _widePageVerticalAlignment = WidePageVerticalAlignment.Center;
+        [DefaultEquality] private Color _loadingPageColor = Color.FromRgb(0xE0, 0xE0, 0xE0);
+        [DefaultEquality] private string _bookThumbnailRegex = @"^folder\.jpg$";
+        [DefaultEquality] private int _bookThumbnailDepth = 2;
+        [DefaultEquality] private ExportImageParameter _exportImageParameter = new();
+        [DefaultEquality] private ExportBookParameter _exportBookParameter = new();
+
+        [IgnoreEquality] private readonly RegexCollectionCache _excludeRegexCache = new();
+        [IgnoreEquality] private readonly RegexCache _thumbnailRegexCache = new(RegexOptions.IgnoreCase);
 
         /// <summary>
         /// 横長画像判定用比率
@@ -54,7 +59,7 @@ namespace NeeView
         public double WideRatio
         {
             get { return _wideRatio; }
-            set { SetProperty(ref _wideRatio, value); }
+            set { SetProperty(ref _wideRatio, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -93,7 +98,7 @@ namespace NeeView
         public double ContentsSpace
         {
             get { return _contentSpace; }
-            set { SetProperty(ref _contentSpace, value); }
+            set { SetProperty(ref _contentSpace, AppMath.Round(value)); }
         }
 
         // フレームの間隔
@@ -102,7 +107,7 @@ namespace NeeView
         public double FrameSpace
         {
             get { return _frameSpace; }
-            set { SetProperty(ref _frameSpace, value); }
+            set { SetProperty(ref _frameSpace, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -135,7 +140,9 @@ namespace NeeView
             set { SetProperty(ref _isReadyToPageMove, value); }
         }
 
-        // ページ終端でのアクション
+        /// <summary>
+        /// ページ終端でのアクション
+        /// </summary>
         [PropertyMember]
         public PageEndAction PageEndAction
         {
@@ -143,11 +150,14 @@ namespace NeeView
             set { SetProperty(ref _pageEndAction, value); }
         }
 
+        /// <summary>
+        /// ページ終端移動でのブックページ初期化
+        /// </summary>
         [PropertyMember]
-        public bool ResetNextBookPage
+        public ResetNextBookPageMode ResetNextBookPageMode
         {
-            get { return _resetNextBookPage; }
-            set { SetProperty(ref _resetNextBookPage, value); }
+            get { return _resetNextBookPageMode; }
+            set { SetProperty(ref _resetNextBookPageMode, value); }
         }
 
         [PropertyMember]
@@ -230,7 +240,7 @@ namespace NeeView
         public double DividePageRate
         {
             get { return _dividePageRate; }
-            set { SetProperty(ref _dividePageRate, Math.Clamp(MathUtility.SnapValue(value, 0.5, 0.0001), 0.1, 1.0)); }
+            set { SetProperty(ref _dividePageRate, AppMath.Round(Math.Clamp(MathUtility.SnapValue(value, 0.5, 0.0001), 0.1, 1.0))); }
         }
 
         // ２ページモードでの静的なインデックス
@@ -269,10 +279,10 @@ namespace NeeView
         /// ブックサムネイル生成に優先されるファイル名
         /// </summary>
         [PropertyMember]
-        public string BookThumbnailFileName
+        public string BookThumbnailRegex
         {
-            get { return _bookThumbnailFileName; }
-            set { SetProperty(ref _bookThumbnailFileName, value.Trim()); }
+            get { return _bookThumbnailRegex; }
+            set { SetProperty(ref _bookThumbnailRegex, value.Trim()); }
         }
 
         /// <summary>
@@ -284,6 +294,28 @@ namespace NeeView
             get { return _bookThumbnailDepth; }
             set { SetProperty(ref _bookThumbnailDepth, Math.Max(value, 1)); }
         }
+
+        #region Hidden Parameters
+
+        /// <summary>
+        /// ExportImageAsCommand 用設定
+        /// </summary>
+        public ExportImageParameter ExportImageParameter
+        {
+            get { return _exportImageParameter; }
+            set { SetProperty(ref _exportImageParameter, value); }
+        }
+
+        /// <summary>
+        /// ExportBookAsCommand 用設定
+        /// </summary>
+        public ExportBookParameter ExportBookParameter
+        {
+            get { return _exportBookParameter; }
+            set { SetProperty(ref _exportBookParameter, value); }
+        }
+
+        #endregion
 
         #region Obsolete
 
@@ -331,6 +363,22 @@ namespace NeeView
             }
         }
 
+        [Obsolete, Alternative(nameof(ResetNextBookPageMode), 46, ScriptErrorLevel.Warning)] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public bool ResetNextBookPage
+        {
+            get { return ResetNextBookPageMode != ResetNextBookPageMode.None; }
+            set { ResetNextBookPageMode = value ? ResetNextBookPageMode.Continue : ResetNextBookPageMode.None; }
+        }
+
+        [Obsolete("no used"), Alternative(nameof(BookThumbnailRegex), 46, ScriptErrorLevel.Warning)] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public string? BookThumbnailFileName
+        {
+            get { return null; }
+            set { BookThumbnailRegex = string.IsNullOrWhiteSpace(value) ? "" : $"^{Regex.Escape(value)}$"; }
+        }
+
         #endregion
 
 
@@ -341,6 +389,14 @@ namespace NeeView
         public List<Regex> GetExcludeRegexes()
         {
             return _excludeRegexCache.GetRegexs(ExcludeRegexes);
+        }
+
+        /// <summary>
+        /// ブックサムネイル生成に優先されるファイル名正規表現を取得する
+        /// </summary>
+        public Regex? GetBookThumbnailRegex()
+        {
+            return _thumbnailRegexCache.GetRegex(BookThumbnailRegex);
         }
     }
 

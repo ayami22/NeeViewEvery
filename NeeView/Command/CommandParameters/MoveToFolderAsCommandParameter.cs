@@ -1,12 +1,14 @@
-﻿using NeeView.Windows.Property;
+﻿using Generator.Equals;
+using NeeView.Windows.Property;
 using System;
 
 namespace NeeView
 {
-    public class MoveToFolderAsCommandParameter : CommandParameter
+    [Equatable(Explicit = true)]
+    public partial class MoveToFolderAsCommandParameter : CommandParameter
     {
-        private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
-        private int _index;
+        [DefaultEquality] private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
+        [DefaultEquality] private int _index;
 
 
         /// <summary>
@@ -22,12 +24,11 @@ namespace NeeView
         /// <summary>
         /// 選択されたフォルダーの番号。0 は未選択
         /// </summary>
-        [PropertyMember(NoteConverter = typeof(IntToDestinationFolderString))]
+        [PropertyIntegers(MapGenerator = typeof(DestinationFolderMapGenerator))]
         public int Index
         {
             get { return _index; }
             set { SetProperty(ref _index, Math.Max(0, value)); }
         }
     }
-
 }

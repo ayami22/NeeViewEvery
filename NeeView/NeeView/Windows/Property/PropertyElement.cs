@@ -1,9 +1,13 @@
-﻿using System;
+﻿using NeeView.Effects;
+using System;
+using System.Collections;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace NeeView.Windows.Property
@@ -26,18 +30,23 @@ namespace NeeView.Windows.Property
         }
     }
 
+    public class PropertySeparatorElement : PropertyDrawElement
+    {
+    }
 
     public class PropertyValueSource : IValueSetter
     {
         private readonly object _source;
         private readonly PropertyInfo _info;
+        private readonly object?[]? _index;
 
-        public PropertyValueSource(object source, PropertyInfo? info)
+        public PropertyValueSource(object source, PropertyInfo? info, object?[]? index)
         {
             if (info is null) throw new ArgumentNullException(nameof(info));
 
             _source = source;
             _info = info;
+            _index = index;
 
             if (source is INotifyPropertyChanged notify)
             {
@@ -51,7 +60,7 @@ namespace NeeView.Windows.Property
             }
         }
 
-        public PropertyValueSource(object source, string propertyName) : this(source, source.GetType().GetProperty(propertyName))
+        public PropertyValueSource(object source, string propertyName, object?[]? index) : this(source, source.GetType().GetProperty(propertyName), index)
         {
         }
 
@@ -59,17 +68,27 @@ namespace NeeView.Windows.Property
         public event EventHandler? ValueChanged;
 
 
+        public object Source => _source;
+        public PropertyInfo Info => _info;
+        public object?[]? Index => _index;
+
         public string Name => _info.Name;
+        public Type PropertyType => _info.PropertyType;
 
 
         public void SetValue(object? value)
         {
-            _info.SetValue(_source, value);
+            _info.SetValue(_source, value, _index);
         }
 
         public object? GetValue()
         {
-            return _info.GetValue(_source);
+            return _info.GetValue(_source, _index);
+        }
+
+        public object? GetValue(object source)
+        {
+            return _info.GetValue(source, _index);
         }
     }
 
@@ -82,35 +101,63 @@ namespace NeeView.Windows.Property
         private PropertyInfo _info;
 
 
-        public PropertyMemberElement(object source, PropertyInfo info, PropertyMemberAttribute attribute, PropertyMemberElementOptions options)
+        /// <summary>
+        /// コンストラクタ
+        /// </summary>
+        /// <param name="source">プロパティの所属インスタンス</param>
+        /// <param name="info">プロパティ情報</param>
+        /// <param name="attribute">PropertyMember属性</param>
+        /// <param name="options">オプション</param>
+        /// <param name="data">プロパティの代わりに表示するデータ</param>
+        public PropertyMemberElement(object source, PropertyInfo info, object?[]? index, PropertyMemberAttribute attribute, PropertyMemberElementOptions options, object? data = null)
         {
-            InitializeCommon(source, info, attribute, options);
+            MemberAttribute = attribute;
+            Data = data;
 
-            switch (attribute)
+            PropSource = new PropertyValueSource(source, info, index);
+
+            InitializeCommon(PropSource, attribute, options);
+
+            if (data != null)
             {
-                case PropertyPercentFontSizeAttribute percentFontSizeAttribute:
-                    InitializeByPercentFontSizeAttribute(percentFontSizeAttribute);
-                    break;
+                InitializeByDataOption(data);
+            }
+            else
+            {
+                switch (attribute)
+                {
+                    case PropertyPercentFontSizeAttribute percentFontSizeAttribute:
+                        InitializeByPercentFontSizeAttribute(percentFontSizeAttribute);
+                        break;
 
-                case PropertyPercentAttribute percentAttribute:
-                    InitializeByPercentAttribute(percentAttribute);
-                    break;
+                    case PropertyPercentAttribute percentAttribute:
+                        InitializeByPercentAttribute(percentAttribute);
+                        break;
 
-                case PropertyRangeAttribute rangeAttribute:
-                    InitializeByRangeAttribute(rangeAttribute);
-                    break;
+                    case PropertyRangeAttribute rangeAttribute:
+                        InitializeByRangeAttribute(rangeAttribute);
+                        break;
 
-                case PropertyPathAttribute pathAttribute:
-                    InitializeByPathAttribute(pathAttribute);
-                    break;
+                    case PropertyPathAttribute pathAttribute:
+                        InitializeByPathAttribute(pathAttribute);
+                        break;
 
-                case PropertyStringsAttribute stringsAttribute:
-                    InitializeByStringsAttribute(stringsAttribute);
-                    break;
+                    case PropertyIntegersAttribute integersAttribute:
+                        InitializeByIntegersAttribute(integersAttribute);
+                        break;
 
-                default:
-                    InitializeByDefaultAttribute(attribute);
-                    break;
+                    case PropertyStringsAttribute stringsAttribute:
+                        InitializeByStringsAttribute(stringsAttribute);
+                        break;
+
+                    case PropertyColorAttribute colorAttribute:
+                        InitializeByColorAttribute(colorAttribute);
+                        break;
+
+                    default:
+                        InitializeByDefaultAttribute(attribute);
+                        break;
+                }
             }
         }
 
@@ -118,7 +165,9 @@ namespace NeeView.Windows.Property
         public event EventHandler? ValueChanged;
 
 
+        public PropertyValueSource PropSource { get; set; }
         public object Source { get; set; }
+        public PropertyInfo PropertyInfo => _info;
         public string Path => _info.Name;
         public string Name { get; set; }
         public string? Tips { get; set; }
@@ -126,26 +175,31 @@ namespace NeeView.Windows.Property
         public object? Default { get; set; }
         public bool IsObsolete { get; set; }
         public string? EmptyMessage { get; set; }
+        public PropertyMemberAttribute MemberAttribute { get; }
         public PropertyMemberElementOptions Options { get; set; }
         public PropertyValue TypeValue { get; set; }
+        public Orientation Orientation { get; set; } = Orientation.Horizontal;
+        public object? Data { get; }
+        public bool IsHeaderVisible { get; set; } = true;
 
 
         [MemberNotNull(nameof(_info), nameof(Source), nameof(Name), nameof(Options))]
-        private void InitializeCommon(object source, PropertyInfo info, PropertyMemberAttribute attribute, PropertyMemberElementOptions options)
+        private void InitializeCommon(PropertyValueSource propSource, PropertyMemberAttribute attribute, PropertyMemberElementOptions options)
         {
-            Source = source;
-            Name = options.Name ?? PropertyMemberAttributeExtensions.GetPropertyName(info, attribute) ?? info.Name;
-            Tips = PropertyMemberAttributeExtensions.GetPropertyTips(info, attribute);
+            _info = propSource.Info;
+
+            Source = propSource.Source;
+            Name = options.Name ?? PropertyMemberAttributeExtensions.GetPropertyName(_info, attribute) ?? _info.Name;
+            Tips = options.Tips ?? PropertyMemberAttributeExtensions.GetPropertyTips(_info, attribute);
             IsVisible = attribute == null || attribute.IsVisible;
             EmptyMessage = attribute?.EmptyMessage;
             Options = options;
+            Orientation = attribute?.Orientation ?? Orientation.Horizontal;
 
-            this.Default = GetDefaultValue(source, info);
-            this.IsObsolete = GetObsoleteAttribute(info) != null;
+            this.Default = GetDefaultValue(propSource);
+            this.IsObsolete = GetObsoleteAttribute(_info) != null;
 
-            _info = info;
-
-            if (source is INotifyPropertyChanged notify)
+            if (Source is INotifyPropertyChanged notify)
             {
                 notify.PropertyChanged += (s, e) =>
                 {
@@ -155,6 +209,12 @@ namespace NeeView.Windows.Property
                     }
                 };
             }
+        }
+
+        [MemberNotNull(nameof(TypeValue))]
+        private void InitializeByDataOption(object data)
+        {
+            this.TypeValue = new PropertyValue_Data(this, data);
         }
 
         [MemberNotNull(nameof(TypeValue))]
@@ -176,6 +236,14 @@ namespace NeeView.Windows.Property
             if (_info.PropertyType.IsEnum)
             {
                 return new PropertyValue_Enum(this, _info.PropertyType);
+            }
+
+            if (typeof(IList).IsAssignableFrom(_info.PropertyType))
+            {
+                this.Orientation = Orientation.Vertical;
+                var collection = _info.GetValue(Source) as IList;
+                Debug.Assert(collection != null);
+                return new PropertyValue_Collection(this, collection);
             }
 
             TypeCode typeCode = Type.GetTypeCode(_info.PropertyType);
@@ -220,6 +288,10 @@ namespace NeeView.Windows.Property
                     {
                         return new PropertyValue_TimeSpan(this);
                     }
+                    else if (_info.PropertyType == typeof(ColorizeControlPoint))
+                    {
+                        return new PropertyValue_ColorizeControlPoint(this);
+                    }
                     else
                     {
                         return new PropertyValue_Object(this);
@@ -230,7 +302,7 @@ namespace NeeView.Windows.Property
         [MemberNotNull(nameof(TypeValue))]
         private void InitializeByRangeAttribute(PropertyRangeAttribute attribute)
         {
-            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty) : this;
+            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty, null) : this;
 
             TypeCode typeCode = Type.GetTypeCode(_info.PropertyType);
             this.TypeValue = typeCode switch
@@ -268,7 +340,7 @@ namespace NeeView.Windows.Property
         [MemberNotNull(nameof(TypeValue))]
         private void InitializeByPercentAttribute(PropertyPercentAttribute attribute)
         {
-            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty) : this;
+            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty, null) : this;
 
             TypeCode typeCode = Type.GetTypeCode(_info.PropertyType);
             this.TypeValue = typeCode switch
@@ -281,7 +353,7 @@ namespace NeeView.Windows.Property
         [MemberNotNull(nameof(TypeValue))]
         private void InitializeByPercentFontSizeAttribute(PropertyPercentFontSizeAttribute attribute)
         {
-            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty) : this;
+            IValueSetter value = attribute.RangeProperty != null ? (IValueSetter)new PropertyValueSource(this.Source, attribute.RangeProperty, null) : this;
 
             TypeCode typeCode = Type.GetTypeCode(_info.PropertyType);
             if (typeCode != TypeCode.Double) throw new NotSupportedException();
@@ -307,6 +379,18 @@ namespace NeeView.Windows.Property
             };
         }
 
+
+        [MemberNotNull(nameof(TypeValue))]
+        private void InitializeByIntegersAttribute(PropertyIntegersAttribute attribute)
+        {
+            TypeCode typeCode = Type.GetTypeCode(_info.PropertyType);
+            this.TypeValue = typeCode switch
+            {
+                TypeCode.Int32 => new PropertyValue_IntegerMap(this, attribute.Integers, attribute.GetMapGenerator()),
+                _ => throw new NotSupportedException(),
+            };
+        }
+
         [MemberNotNull(nameof(TypeValue))]
         private void InitializeByStringsAttribute(PropertyStringsAttribute attribute)
         {
@@ -318,17 +402,25 @@ namespace NeeView.Windows.Property
             };
         }
 
-
-        private static object? GetDefaultValue(object source, PropertyInfo info)
+        [MemberNotNull(nameof(TypeValue))]
+        private void InitializeByColorAttribute(PropertyColorAttribute colorAttribute)
         {
-            var attributes = Attribute.GetCustomAttributes(info, typeof(DefaultValueAttribute));
+            if (_info.PropertyType != typeof(Color)) throw new NotSupportedException();
+
+            this.TypeValue = new PropertyValue_Color(this, colorAttribute.GetDefaultColor());
+        }
+
+        private static object? GetDefaultValue(PropertyValueSource propSource)
+        {
+            var attributes = Attribute.GetCustomAttributes(propSource.Info, typeof(DefaultValueAttribute));
             if (attributes != null && attributes.Length > 0)
             {
                 return ((DefaultValueAttribute)attributes[0]).Value;
             }
             else
             {
-                return info.GetValue(source); // もとの値
+                // 未定の場合は現在値
+                return propSource.GetValue();
             }
         }
 
@@ -336,7 +428,6 @@ namespace NeeView.Windows.Property
         {
             return (ObsoleteAttribute?)(Attribute.GetCustomAttribute(info, typeof(ObsoleteAttribute)));
         }
-
 
         public Type GetValueType()
         {
@@ -348,15 +439,20 @@ namespace NeeView.Windows.Property
             return TypeValue.GetValueString();
         }
 
-
-        public bool HasCustomValue
-        {
-            get { return !object.Equals(Default, GetValue()); }
-        }
-
         public void ResetValue()
         {
-            SetValue(Default);
+            var resetable = MemberAttribute.GetPropertyReset();
+            if (resetable is not null)
+            {
+                resetable.ResetProperties(PropSource);
+            }
+            else
+            {
+                // TODO: DefaultValue はここで生成
+                SetValue(Default);
+            }
+
+            TypeValue.Refresh();
         }
 
         public void InitializeValue()
@@ -384,7 +480,8 @@ namespace NeeView.Windows.Property
 
         public void SetValue(object? value)
         {
-            _info.SetValue(this.Source, value);
+            //_info.SetValue(this.Source, value);
+            PropSource.SetValue(value);
         }
 
         public void SetValueFromString(string value)
@@ -394,27 +491,31 @@ namespace NeeView.Windows.Property
 
         public object? GetValue()
         {
-            return _info.GetValue(this.Source);
+            return PropSource.GetValue();
         }
 
         public object? GetValue(object source)
         {
-            return _info.GetValue(source);
+            return PropSource.GetValue(source);
         }
 
 
         public static PropertyMemberElement Create(object source, string name)
         {
-            return Create(source, name, PropertyMemberElementOptions.Default);
+            return Create(source, name, PropertyMemberElementOptions.Default, null);
         }
 
-        /// <summary>
-        /// オブジェクトとプロパティ名から PropertyMemberElement を作成する
-        /// </summary>
-        /// <param name="source"></param>
-        /// <param name="name"></param>
-        /// <returns></returns>
+        public static PropertyMemberElement Create(object source, string name, object? data)
+        {
+            return Create(source, name, PropertyMemberElementOptions.Default, data);
+        }
+
         public static PropertyMemberElement Create(object source, string name, PropertyMemberElementOptions options)
+        {
+            return Create(source, name, options, null);
+        }
+
+        public static PropertyMemberElement Create(object source, string name, PropertyMemberElementOptions options, object? data)
         {
             var info = source.GetType().GetProperty(name);
             if (info is null) throw new ArgumentException($"{source.GetType()} does not have the property '{name}'");
@@ -422,7 +523,7 @@ namespace NeeView.Windows.Property
             var attribute = GetPropertyMemberAttribute(info);
             if (attribute is null) throw new InvalidOperationException($"Need PropertyMemberAttribute at {source.GetType()}.{name}");
 
-            return new PropertyMemberElement(source, info, attribute, options);
+            return new PropertyMemberElement(source, info, null, attribute, options, data);
         }
 
         /// <summary>
@@ -435,4 +536,30 @@ namespace NeeView.Windows.Property
             return (PropertyMemberAttribute?)Attribute.GetCustomAttributes(info, typeof(PropertyMemberAttribute)).FirstOrDefault();
         }
     }
+
+
+
+    public class PropertyDocumentElement : PropertyDrawElement
+    {
+        public PropertyDocumentElement(PropertyDocument document, PropertyMemberElementOptions options)
+        {
+            Document = document;
+            Options = options;
+        }
+
+        public PropertyDocument Document { get; set; }
+        public PropertyMemberElementOptions Options { get; set; }
+
+
+        public static PropertyDocumentElement Create(PropertyDocument document)
+        {
+            return Create(document, PropertyMemberElementOptions.Default);
+        }
+
+        public static PropertyDocumentElement Create(PropertyDocument document, PropertyMemberElementOptions options)
+        {
+            return new PropertyDocumentElement(document, options);
+        }
+    }
+
 }

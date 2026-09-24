@@ -33,7 +33,7 @@ namespace NeeView
         }
 
         // エントリーリストを得る
-        protected override async ValueTask<List<ArchiveEntry>> GetEntriesInnerAsync(bool decrypt, CancellationToken token)
+        protected override async Task<List<ArchiveEntry>> GetEntriesInnerAsync(bool decrypt, CancellationToken token)
         {
             var list = new List<ArchiveEntry>();
 
@@ -61,13 +61,12 @@ namespace NeeView
                 }
             }
 
-            await Task.CompletedTask;
             return list;
         }
 
         // エントリーのストリームを得る
         // PDFは画像化したものをストリームにして返す
-        protected override async ValueTask<Stream> OpenStreamInnerAsync(ArchiveEntry entry, bool decrypt, CancellationToken token)
+        protected override async Task<Stream> OpenStreamInnerAsync(ArchiveEntry entry, bool decrypt, CancellationToken token)
         {
             using (var stream = new FileStream(Path, FileMode.Open, FileAccess.Read))
             using (var pdfDocument = PdfDocument.Load(stream))
@@ -122,10 +121,10 @@ namespace NeeView
 
 
         // ファイルとして出力
-        protected override async ValueTask ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
+        protected override async Task ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
         {
             // 上書き時は移動前に削除
-            if (isOverwrite && File.Exists(exportFileName))
+            if (isOverwrite && FileIO.FileExists(exportFileName))
             {
                 File.Delete(exportFileName);
             }
@@ -183,6 +182,41 @@ namespace NeeView
                     _ => System.Drawing.Imaging.ImageFormat.Jpeg,
                 };
             }
+        }
+
+
+        /// <summary>
+        /// 目次作成
+        /// </summary>
+        public async Task<List<ContentsArchiveEntryNode>?> CreateContentsTreeAsync(CancellationToken token)
+        {
+            var entries = await GetEntriesAsync(false, token);
+
+            using (var stream = new FileStream(Path, FileMode.Open, FileAccess.Read))
+            using (var pdfDocument = PdfDocument.Load(stream))
+            {
+                return CreateContentsTree(pdfDocument.Bookmarks, entries);
+            }
+        }
+
+        private static List<ContentsArchiveEntryNode>? CreateContentsTree(PdfBookmarkCollection? bookmarks, List<ArchiveEntry> entries)
+        {
+            if (bookmarks is null || bookmarks.Count == 0)
+            {
+                return null;
+            }
+
+            var list = new List<ContentsArchiveEntryNode>();
+
+            foreach (var bookmark in bookmarks)
+            {
+                var archiveEntry = entries[bookmark.PageIndex];
+                var node = new ContentsArchiveEntryNode(bookmark.Title, archiveEntry);
+                node.Children = CreateContentsTree(bookmark.Children, entries);
+                list.Add(node);
+            }
+
+            return list;
         }
     }
 }

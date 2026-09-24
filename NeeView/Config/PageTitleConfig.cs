@@ -1,17 +1,20 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class PageTitleConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PageTitleConfig : ObservableObject
     {
-        private const string PageTitleFormat1Default = "$Name";
-        private const string PageTitleFormat2Default = "$NameL | $NameR";
+        private const string PageTitleFormat1Default = "{Name}";
+        private const string PageTitleFormat2Default = "{NameL} | {NameR}";
         private const string PageTitleFormatMediaDefault = " ";
-        private bool _isEnabled = true;
-        private string? _pageTitleFormat1;
-        private string? _pageTitleFormat2;
-        private string? _pageTitleFormatMedia;
+
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private string? _pageTitleFormat1;
+        [DefaultEquality] private string? _pageTitleFormat2;
+        [DefaultEquality] private string? _pageTitleFormatMedia;
 
 
         /// <summary>

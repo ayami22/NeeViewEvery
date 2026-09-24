@@ -1,20 +1,19 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class FontsConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class FontsConfig : ObservableObject
     {
-        private double _fontScale = 1.25;
-        private double _menuFontScale = 1.0;
-        private double _folderTreeFontScale = 1.0;
-        private double _panelFontScale = 1.25;
-        private bool _isClearTypeEnabled = true;
-
-        [JsonPropertyName(nameof(FontName))]
-        [JsonInclude]
-        public string? _fontName;
+        [DefaultEquality] private double _fontScale = 1.25;
+        [DefaultEquality] private double _menuFontScale = 1.0;
+        [DefaultEquality] private double _folderTreeFontScale = 1.0;
+        [DefaultEquality] private double _panelFontScale = 1.25;
+        [DefaultEquality] private bool _isClearTypeEnabled = true;
+        [DefaultEquality] private string? _fontName;
 
         /// <summary>
         /// 標準フォント名
@@ -27,6 +26,14 @@ namespace NeeView
             set { SetProperty(ref _fontName, (string.IsNullOrWhiteSpace(value) || value == SystemVisualParameters.Current.MessageFontName) ? null : value); }
         }
 
+        [JsonPropertyName(nameof(FontName))]
+        [PropertyMapIgnore]
+        public string? FontNameRaw
+        {
+            get { return _fontName; }
+            set { _fontName = value; }
+        }
+
         /// <summary>
         /// 標準フォントスケール
         /// </summary>
@@ -34,7 +41,7 @@ namespace NeeView
         public double FontScale
         {
             get { return _fontScale <= 0.0 ? 1.25 : _fontScale; }
-            set { SetProperty(ref _fontScale, value); }
+            set { SetProperty(ref _fontScale, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -44,7 +51,7 @@ namespace NeeView
         public double MenuFontScale
         {
             get { return _menuFontScale <= 0.0 ? 1.0 : _menuFontScale; }
-            set { SetProperty(ref _menuFontScale, value); }
+            set { SetProperty(ref _menuFontScale, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -54,7 +61,7 @@ namespace NeeView
         public double FolderTreeFontScale
         {
             get { return _folderTreeFontScale <= 0.0 ? 1.0 : _folderTreeFontScale; }
-            set { SetProperty(ref _folderTreeFontScale, value); }
+            set { SetProperty(ref _folderTreeFontScale, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -64,7 +71,7 @@ namespace NeeView
         public double PanelFontScale
         {
             get { return _panelFontScale <= 0.0 ? 1.25 : _panelFontScale; }
-            set { SetProperty(ref _panelFontScale, value); }
+            set { SetProperty(ref _panelFontScale, AppMath.Round(value)); }
         }
 
         /// <summary>

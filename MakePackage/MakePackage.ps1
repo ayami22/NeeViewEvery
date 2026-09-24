@@ -109,7 +109,7 @@ function Get-GitLog {
 	$descrive = Invoke-Expression "git tag" | Where-Object { $_ -match "^\d+\.\d+$" } | Select-Object -Last 1
 	$date = Invoke-Expression 'git log -1 --pretty=format:"%ad" --date=iso'
 	$result = Invoke-Expression "git log $descrive..head --encoding=$([Console]::OutputEncoding.WebName) --pretty=format:`"%s`""
-	$result = $result | Where-Object { -not ($_ -match '^Merge |^chore:|^docs:|^refactor:|^-|^\.\.') } 
+	$result = $result | Where-Object { -not ($_ -match '^Merge |^chore:|^docs:|^refactor:|^test:|^\w+:\s*-|^-|^\.\.') } 
 	#$result = $result | Select-Object -Unique
 	if ($IssuesUrl -ne "") {
 		$result = $result | ForEach-Object { $_ -replace "#(\d+)", "[#`$1]($IssuesUrl/`$1)" }
@@ -219,8 +219,13 @@ function Replace-Alert {
 
 # build
 function Get-DefaultOptions {
+
+	param (
+		[string]$arch
+	)
+
 	$defaultOptions = @(
-		"-p:PublishProfile=FolderProfile-x64.pubxml"
+		"-p:PublishProfile=FolderProfile-${arch}.pubxml"
 		"-c", "Release"
 	)
 
@@ -239,7 +244,7 @@ function Build-Project {
 		[string]$options
 	)
 
-	$defaultOptions = Get-DefaultOptions
+	$defaultOptions = Get-DefaultOptions "x64"
 
 	Write-Host "> dotnet publish $project $defaultOptions $options -o $outputDir`n" -fore Cyan
 
@@ -254,7 +259,7 @@ function Build-SusieProject {
 		[string]$outputDir
 	)
 
-	$defaultOptions = Get-DefaultOptions
+	$defaultOptions = Get-DefaultOptions "x86"
 
 	& dotnet publish $projectSusie $defaultOptions -o $outputDir\Libraries\Susie
 	if ($? -ne $true) {
@@ -530,7 +535,7 @@ function New-ConfigForZip {
 	$jsonObject.UseLocalApplicationData = $false
 	$jsonObject.Revision = $revision
 	$jsonObject.PathProcessGroup = $true
-	$jsonObject.LogFile = $trace ? "TraceLog.txt" : $null
+	$jsonObject.LogFile = $trace ? $logFileName : $null
 
 	$outputFile = Join-Path (Convert-Path $outputDir) $config
 	ConvertTo-Json $jsonObject | Out-File $outputFile
@@ -553,7 +558,7 @@ function New-ConfigForMsi {
 	$jsonObject.UseLocalApplicationData = $true
 	$jsonObject.Revision = $revision
 	$jsonObject.PathProcessGroup = $true
-	$jsonObject.LogFile = $trace ? "TraceLog.txt" : $null
+	$jsonObject.LogFile = $trace ? $logFileName : $null
 
 	$outputFile = Join-Path (Convert-Path $outputDir) $config
 	ConvertTo-Json $jsonObject | Out-File $outputFile
@@ -575,7 +580,7 @@ function New-ConfigForAppx {
 	$jsonObject.UseLocalApplicationData = $true
 	$jsonObject.Revision = $revision
 	$jsonObject.PathProcessGroup = $true
-	$jsonObject.LogFile = $trace ? "TraceLog.txt" : $null
+	$jsonObject.LogFile = $trace ? $logFileName : $null
 
 	$outputFile = Join-Path (Convert-Path $outputDir) $config
 	ConvertTo-Json $jsonObject | Out-File $outputFile
@@ -598,7 +603,7 @@ function New-ConfigForDevPackage {
 	$jsonObject.UseLocalApplicationData = $false
 	$jsonObject.Revision = $revision
 	$jsonObject.PathProcessGroup = $true
-	$jsonObject.LogFile = $trace ? "TraceLog.txt" : $null
+	$jsonObject.LogFile = $trace ? $logFileName : $null
 
 	$outputFile = Join-Path (Convert-Path $outputDir) $config
 	ConvertTo-Json $jsonObject | Out-File $outputFile
@@ -781,7 +786,7 @@ function Optimize-Package {
 
 	Write-Host "NetBeauty2" -fore Cyan
 
-	& nbeauty2 --usepatch --loglevel Detail $packageDir Libraries
+	& nbeauty2 --usepatch --loglevel Detail $packageDir Libraries | Out-Host
 	if ($? -ne $true) {
 		throw "nbeauty2 error"
 	}
@@ -996,6 +1001,7 @@ $publishDir_fd = "$appName-publish-fd"
 $referenceDir = "$product$appVersion-reference"
 $referenceDir_fd = "$product$appVersion-reference-fd"
 
+$logFileName = "Log-$version.txt"
 
 function New-PackageName {
 	param ([string]$stage = "Stable")
@@ -1036,7 +1042,6 @@ if ($Target -eq "Alpha") {
 	Build-Zip-fd "Alpha"
 	Build-PackageSource
 	Build-Zip "Alpha"
-	Build-Installer "Alpha"
 }
 
 if ($Target -eq "Beta") {
@@ -1044,7 +1049,6 @@ if ($Target -eq "Beta") {
 	Build-Zip-fd "Beta"
 	Build-PackageSource
 	Build-Zip "Beta"
-	Build-Installer "Beta"
 }
 
 if (-not $continue) {

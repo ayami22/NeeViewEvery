@@ -1,33 +1,36 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Windows;
 
 namespace NeeView
 {
-    public class MouseConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class MouseConfig : ObservableObject
     {
-        private bool _isGestureEnabled = true;
-        private bool _isDragEnabled = true;
-        private double _gestureMinimumDistance = 30.0;
-        private LongButtonDownMode _longButtonDownMode = LongButtonDownMode.Loupe;
-        private bool _isCursorHideEnabled = true;
-        private double _cursorHideTime = 2.0;
-        private double _minimumDragDistance = 5.0;
-        private LongButtonMask _longButtonMask;
-        private double _longButtonDownTime = 1.0;
-        private double _longButtonRepeatTime = 0.1;
-        private bool _isCursorHideReleaseAction = true;
-        private double _cursorHideReleaseDistance = 5.0;
-        private bool _isHoverScroll;
-        private double _hoverScrollSensitivity = 2.0;
-        private double _hoverScrollDuration = 0.5;
-        private double _inertiaSensitivity = 0.5;
-        private double _autoScrollSensitivity = 1.0;
-        private bool _isMouseWheelScrollEnabled;
-        private double _mouseWheelScrollSensitivity = 1.0;
-        private double _mouseWheelScrollDuration = 0.2;
+        [DefaultEquality] private bool _isGestureEnabled = true;
+        [DefaultEquality] private bool _isDragEnabled = true;
+        [DefaultEquality] private double _gestureMinimumDistance = 30.0;
+        [DefaultEquality] private LongButtonDownMode _longButtonDownMode = LongButtonDownMode.Loupe;
+        [DefaultEquality] private bool _isCursorHideEnabled = true;
+        [DefaultEquality] private double _cursorHideTime = 2.0;
+        [DefaultEquality] private double _minimumDragDistance = 5.0;
+        [DefaultEquality] private LongButtonMask _longButtonMask;
+        [DefaultEquality] private double _longButtonDownTime = 1.0;
+        [DefaultEquality] private double _longButtonRepeatTime = 0.1;
+        [DefaultEquality] private bool _isCursorHideReleaseAction = true;
+        [DefaultEquality] private double _cursorHideReleaseDistance = 5.0;
+        [DefaultEquality] private bool _isHoverScroll;
+        [DefaultEquality] private double _hoverScrollSensitivity = 2.0;
+        [DefaultEquality] private double _hoverScrollDuration = 0.5;
+        [DefaultEquality] private double _inertiaSensitivity = 0.5;
+        [DefaultEquality] private double _autoScrollSensitivity = 1.0;
+        [DefaultEquality] private bool _isStopAutoScrollUponInteraction = false;
+        [DefaultEquality] private bool _isMouseWheelScrollEnabled;
+        [DefaultEquality] private double _mouseWheelScrollSensitivity = 1.0;
+        [DefaultEquality] private double _mouseWheelScrollDuration = 0.2;
 
 
         // マウスジェスチャー有効
@@ -51,14 +54,14 @@ namespace NeeView
         public double MinimumDragDistance
         {
             get { return _minimumDragDistance; }
-            set { SetProperty(ref _minimumDragDistance, value); }
+            set { SetProperty(ref _minimumDragDistance, AppMath.Round(value)); }
         }
 
         [PropertyRange(5.0, 200.0, TickFrequency = 1.0, IsEditable = true)]
         public double GestureMinimumDistance
         {
             get { return _gestureMinimumDistance; }
-            set { SetProperty(ref _gestureMinimumDistance, Math.Max(value, SystemParameters.MinimumHorizontalDragDistance)); }
+            set { SetProperty(ref _gestureMinimumDistance, AppMath.Round(Math.Max(value, SystemParameters.MinimumHorizontalDragDistance))); }
         }
 
         [PropertyMember]
@@ -79,14 +82,14 @@ namespace NeeView
         public double LongButtonDownTime
         {
             get { return _longButtonDownTime; }
-            set { SetProperty(ref _longButtonDownTime, value); }
+            set { SetProperty(ref _longButtonDownTime, AppMath.Round(value)); }
         }
 
         [PropertyRange(0.01, 1.0, TickFrequency = 0.01, HasDecimalPoint = true)]
         public double LongButtonRepeatTime
         {
             get { return _longButtonRepeatTime; }
-            set { SetProperty(ref _longButtonRepeatTime, value); }
+            set { SetProperty(ref _longButtonRepeatTime, AppMath.Round(value)); }
         }
 
         /// <summary>
@@ -103,7 +106,7 @@ namespace NeeView
         public double CursorHideTime
         {
             get { return _cursorHideTime; }
-            set { SetProperty(ref _cursorHideTime, Math.Max(1.0, value)); }
+            set { SetProperty(ref _cursorHideTime, Math.Max(1.0, AppMath.Round(value))); }
         }
 
         [PropertyMember]
@@ -117,7 +120,7 @@ namespace NeeView
         public double CursorHideReleaseDistance
         {
             get { return _cursorHideReleaseDistance; }
-            set { SetProperty(ref _cursorHideReleaseDistance, value); }
+            set { SetProperty(ref _cursorHideReleaseDistance, AppMath.Round(value)); }
         }
 
         [PropertyMember]
@@ -131,28 +134,35 @@ namespace NeeView
         public double HoverScrollSensitivity
         {
             get { return _hoverScrollSensitivity; }
-            set { SetProperty(ref _hoverScrollSensitivity, value); }
+            set { SetProperty(ref _hoverScrollSensitivity, AppMath.Round(value)); }
         }
 
         [PropertyRange(0.0, 1.0, TickFrequency = 0.1, IsEditable = true, HasDecimalPoint = true)]
         public double HoverScrollDuration
         {
             get { return _hoverScrollDuration; }
-            set { SetProperty(ref _hoverScrollDuration, Math.Max(value, 0.0)); }
+            set { SetProperty(ref _hoverScrollDuration, AppMath.Round(Math.Max(value, 0.0))); }
         }
 
         [PropertyPercent]
         public double InertiaSensitivity
         {
             get { return _inertiaSensitivity; }
-            set { SetProperty(ref _inertiaSensitivity, value); }
+            set { SetProperty(ref _inertiaSensitivity, AppMath.Round(value)); }
         }
 
         [PropertyRange(0.0, 2.0, TickFrequency = 0.1, IsEditable = true, HasDecimalPoint = true)]
         public double AutoScrollSensitivity
         {
             get { return _autoScrollSensitivity; }
-            set { SetProperty(ref _autoScrollSensitivity, value); }
+            set { SetProperty(ref _autoScrollSensitivity, AppMath.Round(value)); }
+        }
+
+        [PropertyMember]
+        public bool IsStopAutoScrollUponInteraction
+        {
+            get { return _isStopAutoScrollUponInteraction; }
+            set { SetProperty(ref _isStopAutoScrollUponInteraction, value); }
         }
 
         [PropertyMember]
@@ -166,14 +176,14 @@ namespace NeeView
         public double MouseWheelScrollSensitivity
         {
             get { return _mouseWheelScrollSensitivity; }
-            set { SetProperty(ref _mouseWheelScrollSensitivity, value); }
+            set { SetProperty(ref _mouseWheelScrollSensitivity, AppMath.Round(value)); }
         }
 
         [PropertyRange(0.0, 1.0, TickFrequency = 0.1, IsEditable = true, HasDecimalPoint = true)]
         public double MouseWheelScrollDuration
         {
             get { return _mouseWheelScrollDuration; }
-            set { SetProperty(ref _mouseWheelScrollDuration, value); }
+            set { SetProperty(ref _mouseWheelScrollDuration, AppMath.Round(value)); }
         }
     }
 

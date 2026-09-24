@@ -1,15 +1,16 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class ImageSvgConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ImageSvgConfig : ObservableObject
     {
         public static FileTypeCollection DefaultSupportFileTypes { get; } = new FileTypeCollection(".svg");
 
-
-        private bool _isEnabled = true;
-        private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
 
         // support SVG
         [PropertyMember]

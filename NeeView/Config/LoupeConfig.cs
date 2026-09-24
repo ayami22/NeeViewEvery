@@ -1,23 +1,25 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 
 namespace NeeView
 {
-    public class LoupeConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class LoupeConfig : ObservableObject
     {
-        private double _defaultScale = 2.0;
-        private bool _isLoupeCenter;
-        private double _minimumScale = 1.0;
-        private double _maximumScale = 10.0;
-        private double _scaleStep = 1.0;
-        private bool _isResetByRestart = false;
-        private bool _isResetByPageChanged = true;
-        private bool _isVisibleLoupeInfo = true;
-        private bool _isWheelScalingEnabled = true;
-        private double _speed = 1.0;
-        private bool _isEscapeKeyEnabled = true;
-        private bool _isBaseOnOriginal;
+        [DefaultEquality] private double _defaultScale = 2.0;
+        [DefaultEquality] private bool _isLoupeCenter;
+        [DefaultEquality] private double _minimumScale = 1.0;
+        [DefaultEquality] private double _maximumScale = 10.0;
+        [DefaultEquality] private double _scaleStep = 1.0;
+        [DefaultEquality] private bool _isResetByRestart = false;
+        [DefaultEquality] private bool _isResetByPageChanged = true;
+        [DefaultEquality] private bool _isVisibleLoupeInfo = true;
+        [DefaultEquality] private bool _isWheelScalingEnabled = true;
+        [DefaultEquality] private double _speed = 1.0;
+        [DefaultEquality] private bool _isEscapeKeyEnabled = true;
+        [DefaultEquality] private bool _isBaseOnOriginal;
 
 
         [PropertyMember]
@@ -31,28 +33,28 @@ namespace NeeView
         public double MinimumScale
         {
             get { return _minimumScale; }
-            set { SetProperty(ref _minimumScale, value); }
+            set { SetProperty(ref _minimumScale, AppMath.Round(value)); }
         }
 
         [PropertyRange(1, 20, TickFrequency = 1.0, IsEditable = true, Format = "× {0:0.0}")]
         public double MaximumScale
         {
             get { return _maximumScale; }
-            set { SetProperty(ref _maximumScale, value); }
+            set { SetProperty(ref _maximumScale, AppMath.Round(value)); }
         }
 
         [PropertyRange(1, 20, TickFrequency = 1.0, IsEditable = true, Format = "× {0:0.0}")]
         public double DefaultScale
         {
             get { return _defaultScale; }
-            set { SetProperty(ref _defaultScale, value); }
+            set { SetProperty(ref _defaultScale, AppMath.Round(value)); }
         }
 
         [PropertyRange(0.1, 5.0, TickFrequency = 0.1, IsEditable = true, Format = "{0:0.0}")]
         public double ScaleStep
         {
             get { return _scaleStep; }
-            set { SetProperty(ref _scaleStep, Math.Max(value, 0.0)); }
+            set { SetProperty(ref _scaleStep, AppMath.Round(Math.Max(value, 0.0))); }
         }
 
         [PropertyMember]
@@ -80,7 +82,7 @@ namespace NeeView
         public double Speed
         {
             get { return _speed; }
-            set { SetProperty(ref _speed, value); }
+            set { SetProperty(ref _speed, AppMath.Round(value)); }
         }
 
         [PropertyMember]

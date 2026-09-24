@@ -1,4 +1,5 @@
-﻿using NeeLaboratory;
+﻿using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
@@ -8,12 +9,13 @@ namespace NeeView
     /// <summary>
     /// N字スクロール
     /// </summary>
-    public class ViewScrollNTypeCommandParameter : ReversibleCommandParameter, IScrollNTypeParameter
+    [Equatable(Explicit = true)]
+    public partial class ViewScrollNTypeCommandParameter : ReversibleCommandParameter, IScrollNTypeParameter
     {
-        private NScrollType _scrollType = NScrollType.NType;
-        private double _scroll = 1.0;
-        private double _lineBreakStopTime;
-        private bool _pagesAsOne;
+        [DefaultEquality] private NScrollType _scrollType = NScrollType.NType;
+        [DefaultEquality] private double _scroll = 1.0;
+        [DefaultEquality] private double _lineBreakStopTime;
+        [DefaultEquality] private bool _pagesAsOne;
 
 
         [PropertyMember]
@@ -27,14 +29,14 @@ namespace NeeView
         public double Scroll
         {
             get => _scroll;
-            set => SetProperty(ref _scroll, MathUtility.Clamp(value, 0.1, 1.0));
+            set => SetProperty(ref _scroll, AppMath.Round(MathUtility.Clamp(value, 0.1, 1.0)));
         }
 
         [PropertyRange(0.0, 1.0, TickFrequency = 0.1, IsEditable = true)]
         public double LineBreakStopTime
         {
             get { return _lineBreakStopTime; }
-            set { SetProperty(ref _lineBreakStopTime, value); }
+            set { SetProperty(ref _lineBreakStopTime, AppMath.Round(value)); }
         }
 
         [PropertyMember]

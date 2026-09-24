@@ -1,23 +1,25 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 
 namespace NeeView
 {
-    public class BookSettingPolicyConfig : BindableBase, ICloneable
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class BookSettingPolicyConfig : ObservableObject, ICloneable
     {
-        private BookSettingPageSelectMode _page = BookSettingPageSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _pageMode = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _bookReadOrder = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _isSupportedDividePage = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _isSupportedSingleFirstPage = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _isSupportedSingleLastPage = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _isSupportedWidePage = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _isRecursiveFolder = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _sortMode = BookSettingSelectMode.RestoreOrDefault;
-        private BookSettingSelectMode _autoRotate = BookSettingSelectMode.RestoreOrContinue;
-        private BookSettingSelectMode _baseScale = BookSettingSelectMode.RestoreOrDefault;
-
+        [DefaultEquality] private BookSettingPageSelectMode _page = BookSettingPageSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _pageMode = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _bookReadOrder = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _isSupportedDividePage = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _isSupportedSingleFirstPage = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _isSupportedSingleLastPage = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _isSupportedWidePage = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _isRecursiveFolder = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _sortMode = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _autoRotate = BookSettingSelectMode.RestoreOrContinue;
+        [DefaultEquality] private BookSettingSelectMode _baseScale = BookSettingSelectMode.RestoreOrDefault;
+        [DefaultEquality] private BookSettingSelectMode _effectProfileId = BookSettingSelectMode.Continue;
 
         [PropertyMember]
         public BookSettingPageSelectMode Page
@@ -94,6 +96,13 @@ namespace NeeView
         {
             get { return _baseScale; }
             set { SetProperty(ref _baseScale, value); }
+        }
+
+        [PropertyMember]
+        public BookSettingSelectMode EffectProfileId
+        {
+            get { return _effectProfileId; }
+            set { SetProperty(ref _effectProfileId, value); }
         }
 
         public object Clone()

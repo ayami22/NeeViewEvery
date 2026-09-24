@@ -8,10 +8,7 @@ namespace NeeView
     public sealed class QuickAccess : QuickAccessEntry
     {
         private string? _path;
-
-        [JsonInclude, JsonPropertyName(nameof(Name))]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string? _name;
+        private string? _name;
 
 
         public QuickAccess() : this(null, null)
@@ -36,8 +33,8 @@ namespace NeeView
             {
                 if (SetProperty(ref _path, value))
                 {
-                    RaisePropertyChanged(nameof(Name));
-                    RaisePropertyChanged(nameof(Detail));
+                    OnPropertyChanged(nameof(Name));
+                    OnPropertyChanged(nameof(Detail));
                 }
             }
         }
@@ -55,6 +52,15 @@ namespace NeeView
                 var name = GetValidateName(value?.Trim());
                 SetProperty(ref _name, string.IsNullOrEmpty(name) || name == DefaultName ? null : name);
             }
+        }
+
+        [JsonPropertyName(nameof(Name))]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [PropertyMapIgnore]
+        public string? NameRaw
+        {
+            get { return _name; }
+            set { _name = value; }
         }
 
         public override string? RawName => _name;
@@ -108,22 +114,16 @@ namespace NeeView
         }
 
         #region Memento
-        [Memento]
-        public class Memento
-        {
-            public string? Path { get; set; }
-            public string? Name { get; set; }
-        }
 
-        public Memento CreateMemento()
+        public QuickAccessMemento CreateMemento()
         {
-            var memento = new Memento();
+            var memento = new QuickAccessMemento();
             memento.Path = _path;
             memento.Name = _name;
             return memento;
         }
 
-        public void Restore(Memento memento)
+        public void Restore(QuickAccessMemento memento)
         {
             if (memento == null) return;
             Path = memento.Path;
@@ -140,14 +140,20 @@ namespace NeeView
             return true;
         }
 
-        public override async ValueTask<bool> RenameAsync(string name)
+        public override async Task<bool> RenameAsync(string name)
         {
             Name = name;
-            await ValueTask.CompletedTask;
             return true;
         }
 
         #endregion
     }
 
+
+    [Memento]
+    public class QuickAccessMemento
+    {
+        public string? Path { get; set; }
+        public string? Name { get; set; }
+    }
 }

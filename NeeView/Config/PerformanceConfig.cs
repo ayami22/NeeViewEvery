@@ -1,5 +1,6 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
@@ -7,15 +8,16 @@ using System.Windows;
 
 namespace NeeView
 {
-    public class PerformanceConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PerformanceConfig : ObservableObject
     {
-        private int _cacheMemorySize = 200;
-        private int _jobWorkerSize = 4;
-        private Size _maximumSize = new(4096, 4096);
-        private int _preLoadSize = 5;
-        private bool _isLimitSourceSize;
-        private bool _isLoadingPageVisible = true;
-        private int _preExtractSolidSize = 1000;
+        [DefaultEquality] private int _cacheMemorySize = 200;
+        [DefaultEquality] private int _jobWorkerSize = 4;
+        [DefaultEquality] private Size _maximumSize = new(4096, 4096);
+        [DefaultEquality] private int _preLoadSize = 5;
+        [DefaultEquality] private bool _isLimitSourceSize;
+        [DefaultEquality] private bool _isLoadingPageVisible = true;
+        [DefaultEquality] private int _preExtractSolidSize = 1000;
 
 
         /// <summary>

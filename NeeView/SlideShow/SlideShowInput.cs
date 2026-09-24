@@ -6,55 +6,68 @@ namespace NeeView
 {
     public class SlideShowInput : IDisposable
     {
+        private readonly SlideShowConfig _config;
         private readonly SlideShow _slideShow;
         private readonly FrameworkElement _element;
-        private readonly MouseHorizontalWheelSource? _mouseHorizontalWheelSource;
         private bool _disposedValue;
 
 
         public SlideShowInput(FrameworkElement element, SlideShow slideShow)
         {
+            _config = Config.Current.SlideShow;
             _slideShow = slideShow;
             _element = element;
             _element.PreviewKeyDown += Element_PreviewKeyDown;
             _element.PreviewMouseDown += Element_PreviewMouseDown;
-            _element.PreviewMouseMove += Element_PreviewMouseMove;
             _element.PreviewMouseWheel += Element_PreviewMouseWheel;
-
-            if (Window.GetWindow(_element) is INotifyMouseHorizontalWheelChanged window)
-            {
-                ////Debug.WriteLine($"MouseInput.Sender: InitializeMouseHorizontalWheel()");
-                _mouseHorizontalWheelSource = new MouseHorizontalWheelSource(_element, window);
-                _mouseHorizontalWheelSource.MouseHorizontalWheelChanged += Element_MouseHorizontalWheelChanged;
-            }
+            _element.PreviewMouseMove += Element_PreviewMouseMove;
+            _element.AddPreviewMouseHorizontalWheelHandle(Element_PreviewMouseHorizontalWheelChanged);
         }
 
         private void Element_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            _slideShow.ResetTimer();
-        }
+            if (!_slideShow.IsPlaying) return;
 
-        private void Element_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            _slideShow.ResetTimer();
-        }
-
-        private void Element_MouseHorizontalWheelChanged(object sender, MouseWheelEventArgs e)
-        {
-            _slideShow.ResetTimer();
-        }
-
-        private void Element_PreviewMouseMove(object sender, MouseEventArgs e)
-        {
-            if (Config.Current.SlideShow.IsCancelSlideByMouseMove)
-            {
-                _slideShow.ResetTimer();
-            }
+            ResetTimer(SlideShowTimerResetGesture.InputAction);
         }
 
         private void Element_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
-            _slideShow.ResetTimer();
+            if (!_slideShow.IsPlaying) return;
+
+            ResetTimer(SlideShowTimerResetGesture.InputAction);
+            _slideShow.CancelScroll();
+        }
+
+        private void Element_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!_slideShow.IsPlaying) return;
+
+            ResetTimer(SlideShowTimerResetGesture.InputAction);
+            _slideShow.CancelScroll();
+        }
+
+        private void Element_PreviewMouseHorizontalWheelChanged(object sender, MouseWheelEventArgs e)
+        {
+            if (!_slideShow.IsPlaying) return;
+
+            ResetTimer(SlideShowTimerResetGesture.InputAction);
+            _slideShow.CancelScroll();
+        }
+
+        private void Element_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_slideShow.IsPlaying) return;
+
+            ResetTimer(SlideShowTimerResetGesture.MouseMove);
+        }
+
+        private void ResetTimer(SlideShowTimerResetGesture resetGesture)
+        {
+            if (!_config.IsPrioritizeTime && _config.TimerResetGesture >= resetGesture)
+            {
+                _slideShow.ResetTimer();
+            }
         }
 
         protected virtual void Dispose(bool disposing)
@@ -65,9 +78,9 @@ namespace NeeView
                 {
                     _element.PreviewKeyDown -= Element_PreviewKeyDown;
                     _element.PreviewMouseDown -= Element_PreviewMouseDown;
-                    _element.PreviewMouseMove -= Element_PreviewMouseMove;
                     _element.PreviewMouseWheel -= Element_PreviewMouseWheel;
-                    _mouseHorizontalWheelSource?.Dispose();
+                    _element.PreviewMouseMove -= Element_PreviewMouseMove;
+                    _element.RemovePreviewMouseHorizontalWheelHandle(Element_PreviewMouseHorizontalWheelChanged);
                 }
                 _disposedValue = true;
             }

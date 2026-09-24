@@ -1,15 +1,34 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class CommandConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class CommandConfig : ObservableObject
     {
-        private bool _isAccessKeyEnabled = true;
-        private bool _isReversePageMove = true;
-        private bool _isReversePageMoveWheel;
-        private bool _isReversePageMoveHorizontalWheel = true;
-        private bool _isHorizontalWheelLimitedOnce = true;
+        [DefaultEquality] private InputScheme _presetInputScheme;
+        [DefaultEquality] private PageReadOrder _presetPageReadOrder;
+        [DefaultEquality] private bool _isAccessKeyEnabled = true;
+        [DefaultEquality] private bool _isReversePageMove = true;
+        [DefaultEquality] private bool _isReversePageMoveWheel;
+        [DefaultEquality] private bool _isReversePageMoveHorizontalWheel = true;
+        [DefaultEquality] private bool _isHorizontalWheelLimitedOnce = true;
+
+
+        [PropertyMapIgnore]
+        public InputScheme PresetInputScheme
+        {
+            get { return _presetInputScheme; }
+            set { SetProperty(ref _presetInputScheme, value); }
+        }
+
+        [PropertyMapIgnore]
+        public PageReadOrder PresetPageReadOrder
+        {
+            get { return _presetPageReadOrder; }
+            set { SetProperty(ref _presetPageReadOrder, value); }
+        }
 
         [PropertyMember]
         public bool IsAccessKeyEnabled

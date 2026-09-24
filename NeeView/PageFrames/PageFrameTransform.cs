@@ -1,14 +1,16 @@
-﻿using NeeLaboratory.Generators;
+﻿//#define LOCAL_DEBUG
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.Generators;
 using System;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace NeeView.PageFrames
 {
-    [NotifyPropertyChanged]
-    public partial class PageFrameTransform : IPageFrameTransform, INotifyPropertyChanged, INotifyTransformChanged
+    [LocalDebug]
+    public partial class PageFrameTransform : ObservableObject, IPageFrameTransform, INotifyTransformChanged
     {
         private double _angle;
         private double _scale = 1.0;
@@ -24,7 +26,6 @@ namespace NeeView.PageFrames
         }
 
 
-        public event PropertyChangedEventHandler? PropertyChanged;
         public event TransformChangedEventHandler? TransformChanged;
 
 
@@ -67,8 +68,12 @@ namespace NeeView.PageFrames
 
         public void SetPoint(Point value, TimeSpan span, IEasingFunction? easeX, IEasingFunction? easeY)
         {
+            // 座標の小数点以下は切り捨てる（描画品質の向上のため）
+            value = TransformTools.RoundPoint(value);
+
             if (SetProperty(ref _point, value, nameof(Point)))
             {
+                LocalDebug.WriteLine($"$$ {{{Point:f1}}} to {{{value:f1}}} ({span.TotalMilliseconds})");
                 _transform.SetPoint(_point, span, easeX, easeY);
                 TransformChanged?.Invoke(this, new TransformChangedEventArgs(this, TransformCategory.Content, TransformAction.Point));
             }

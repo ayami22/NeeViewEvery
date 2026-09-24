@@ -1,11 +1,12 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using System;
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class Config : BindableBase
+    public class Config : ObservableObject
     {
         private static Config? _current;
         public static Config Current
@@ -28,6 +29,7 @@ namespace NeeView
         public Config()
         {
             View.SetBookSettingSource(BookSetting);
+            ImageEffect.SetCacheSource(ImageEffectCache);
         }
 
         public SystemConfig System { get; set; } = new SystemConfig();
@@ -92,26 +94,34 @@ namespace NeeView
 
         public ThumbnailConfig Thumbnail { get; set; } = new ThumbnailConfig();
 
-        [PropertyMapLabel("SettingPage.Slideshow")]
+        [PropertyMapLabel("SettingPage.SlideShow")]
         public SlideShowConfig SlideShow { get; set; } = new SlideShowConfig();
 
-        public EffectConfig Effect { get; set; } = new EffectConfig();
+        public EffectProfileCollectionConfig EffectProfiles { get; set; } = new EffectProfileCollectionConfig();
 
-        public ControlConfig Control { get; set; } = new ControlConfig();
-
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageEffectConfig ImageEffect { get; set; } = new ImageEffectConfig();
 
+        [PropertyMapIgnore]
+        [ObjectMergeReferenceCopy]
+        public EffectUnitCache ImageEffectCache { get; set; } = new();
+
         [PropertyMapLabel("Effect.CustomSize")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageCustomSizeConfig ImageCustomSize { get; set; } = new ImageCustomSizeConfig();
 
         [PropertyMapLabel("Effect.Trim")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageTrimConfig ImageTrim { get; set; } = new ImageTrimConfig();
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageDotKeepConfig ImageDotKeep { get; set; } = new ImageDotKeepConfig();
 
         [PropertyMapLabel("Effect.Grid")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageGridConfig ImageGrid { get; set; } = new ImageGridConfig();
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         public ImageResizeFilterConfig ImageResizeFilter { get; set; } = new ImageResizeFilterConfig();
 
         public ViewConfig View { get; set; } = new ViewConfig();
@@ -135,18 +145,37 @@ namespace NeeView
         public ScriptConfig Script { get; set; } = new ScriptConfig();
 
         [PropertyMapIgnore]
-        [ObjectMergeReferenceCopy]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public PrintModel.Memento? Print { get; set; }
+        public PrintModelMemento Print { get; set; } = new PrintModelMemento();
+
 
         #region Obsolete
 
         [Obsolete("no used"), Alternative(nameof(Playlist), 39)] // ver.39
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonIgnore]
         public string? Pagemark
         {
             get { return null; }
             set { }
+        }
+
+        [Obsolete("no used"), Alternative(null, 46, ScriptErrorLevel.Warning)] // ver.46
+        [JsonIgnore]
+        public ControlConfig Control { get; set; } = new ControlConfig();
+
+        [Obsolete]
+        public class ControlConfig
+        {
+            public bool IsSelected
+            {
+                get => false;
+                set { }
+            }
+
+            public bool IsVisible
+            {
+                get => false;
+                set { }
+            }
         }
 
         #endregion
@@ -163,7 +192,6 @@ namespace NeeView
         }
 
         #endregion
-
     }
 }
 

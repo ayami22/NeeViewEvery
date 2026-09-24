@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,7 +17,7 @@ namespace NeeView
             var context = new RenameContext(filename);
             context.IsSelectFileNameBody = true;
             context.IsInvalidFileNameChars = true;
-            var dialog = new MessageDialog(new RenameDialogComponent(context), title);
+            var dialog = new MessageDialog(title, new RenameDialogComponent(context));
             dialog.Commands.AddRange(UICommands.OKCancel);
 
             var result = dialog.ShowDialog();
@@ -32,7 +32,7 @@ namespace NeeView
         }
 
 
-        private class RenameDialogComponent : BindableBase, IMessageDialogContentComponent
+        private class RenameDialogComponent : ObservableObject, IMessageDialogContentComponent
         {
             private readonly TextBox _textBox;
             private readonly RenameContext _context;

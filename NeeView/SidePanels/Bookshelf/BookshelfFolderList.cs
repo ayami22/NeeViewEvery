@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -28,6 +27,11 @@ namespace NeeView
             ApplicationDisposer.Current.Add(this);
 
             _disposables.Add(Config.Current.System.SubscribePropertyChanged(nameof(SystemConfig.IsHiddenFileVisible), async (s, e) =>
+            {
+                await RefreshAsync(true, true);
+            }));
+
+            _disposables.Add(Config.Current.System.SubscribePropertyChanged(nameof(SystemConfig.IsParentDirectoryVisible), async (s, e) =>
             {
                 await RefreshAsync(true, true);
             }));
@@ -65,7 +69,7 @@ namespace NeeView
             _disposables.Add(this.SubscribeCollectionChanged((s, e) =>
             {
                 UpdateVisibleItem(BookOperation.Current.Address, true);
-                RaisePropertyChanged(nameof(PlacePath));
+                OnPropertyChanged(nameof(PlacePath));
             }));
 
             this.SearchBoxModel = new SearchBoxModel(new BookshelfSearchBoxComponent(this));
@@ -135,9 +139,9 @@ namespace NeeView
             if (_disposedValue) return;
 
             var command = CommandTable.Current.GetElement("ToggleVisibleFoldersTree");
-            if (command.CanExecute(this, CommandArgs.Empty))
+            if (command.CanExecute(this, CommandArgs.Empty, false))
             {
-                command.Execute(this, CommandArgs.Empty);
+                command.Execute(this, CommandArgs.Empty, false);
             }
         }
 
@@ -151,7 +155,7 @@ namespace NeeView
                     return path;
 
                 case QueryScheme.File:
-                    if (Directory.Exists(path.SimplePath))
+                    if (FileIO.DirectoryExists(path.SimplePath))
                     {
                         return path;
                     }
@@ -179,7 +183,7 @@ namespace NeeView
         public static string GetDefaultHomePath()
         {
             var myPicture = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyPictures);
-            if (Directory.Exists(myPicture))
+            if (FileIO.DirectoryExists(myPicture))
             {
                 return myPicture;
             }
@@ -188,7 +192,7 @@ namespace NeeView
             return System.Environment.CurrentDirectory;
         }
 
-        public override async void Sync()
+        public override async Task SyncAsync()
         {
             if (_disposedValue) return;
 
@@ -322,7 +326,7 @@ namespace NeeView
         }
 
         // NOTE: Historyから呼ばれる
-        public async ValueTask MoveToHistoryAsync(QueryPath path)
+        public async Task MoveToHistoryAsync(QueryPath path)
         {
             if (_disposedValue) return;
 

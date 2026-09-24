@@ -1,7 +1,6 @@
 ﻿
 using System;
 using System.Diagnostics;
-using System.IO;
 
 namespace NeeView
 {
@@ -38,11 +37,34 @@ namespace NeeView
         public bool IsArchivePath => SystemPathLength > 0;
 
 
+        /// <summary>
+        /// アーカイブパス有効判定
+        /// </summary>
+        /// <remarks>
+        /// ファイルかディレクトリの存在、もしくは親パスのいずれかがファイルであるか。
+        /// アーカイブファイル内のエントリ実在チェックは行わない。
+        /// </remarks>
+        /// <param name="path"></param>
+        /// <returns></returns>
+        public static bool Exists(string path)
+        {
+            Debug.Assert(System.IO.Path.IsPathFullyQualified(path));
+
+            if (FileIO.EntryExists(path))
+            {
+                return true;
+            }
+            else
+            {
+                return GetSystemPathLength(path) > 0;
+            }
+        }
+
         public static ArchivePath Create(string path)
         {
             Debug.Assert(System.IO.Path.IsPathFullyQualified(path));
 
-            if (File.Exists(path) || Directory.Exists(path))
+            if (FileIO.EntryExists(path))
             {
                 return new ArchivePath(path, 0);
             }
@@ -62,7 +84,7 @@ namespace NeeView
 
             // ルート部分（C:\ や \\Server\Share）を特定
             var root = System.IO.Path.GetPathRoot(path);
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return 0;
+            if (string.IsNullOrEmpty(root) || !FileIO.DirectoryExists(root)) return 0;
 
             int lastValidEnd = root.Length;
             int currentPos = lastValidEnd;
@@ -88,11 +110,11 @@ namespace NeeView
 
                 string checkPath = currentSlice.ToString();
 
-                if (Directory.Exists(checkPath))
+                if (FileIO.DirectoryExists(checkPath))
                 {
                     lastValidEnd = currentSegmentEnd;
                 }
-                else if (File.Exists(checkPath))
+                else if (FileIO.FileExists(checkPath))
                 {
                     return currentSegmentEnd;
                 }

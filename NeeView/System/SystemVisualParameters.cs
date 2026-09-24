@@ -1,11 +1,10 @@
-﻿using NeeLaboratory.ComponentModel;
-using NeeView.Interop;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 
 namespace NeeView
 {
-    public class SystemVisualParameters : BindableBase
+    public class SystemVisualParameters : ObservableObject
     {
         static SystemVisualParameters() => Current = new SystemVisualParameters();
         public static SystemVisualParameters Current { get; }
@@ -92,7 +91,7 @@ namespace NeeView
         private void UpdateColors()
         {
             Theme = GetSystemAppTheme();
-            AccentColor = GetAccentColor();
+            AccentColor = GetAccentColor(Theme);
             IsHighContrast = SystemParameters.HighContrast;
         }
 
@@ -115,12 +114,15 @@ namespace NeeView
             }
         }
 
-        private static Color GetAccentColor()
+        private static Color GetAccentColor(SystemThemeType themeType)
         {
             try
             {
-                NativeMethods.DwmGetColorizationColor(out uint colorizationColor, out bool colorizationOpaqueBlend);
-                return Color.FromRgb((byte)(colorizationColor >> 16), (byte)(colorizationColor >> 8), (byte)colorizationColor);
+                Color accentColor = themeType == SystemThemeType.Dark
+                    ? SystemColors.AccentColorLight2
+                    : SystemColors.AccentColorDark1;
+
+                return accentColor;
             }
             catch
             {

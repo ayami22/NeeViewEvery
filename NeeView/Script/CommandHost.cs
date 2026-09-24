@@ -48,6 +48,8 @@ namespace NeeView
             DestinationFolderCollection = new DestinationFolderCollectionAccessor();
             SusiePluginCollection = new SusiePluginCollectionAccessor();
             MainView = new MainViewPanelAccessor();
+            ImageEffect = new ImageEffectAccessor();
+            Debug = new DebugAccessor();
         }
 
 
@@ -117,6 +119,14 @@ namespace NeeView
             get { return new WindowAccessor(new MainWindowProxy()); }
         }
 
+        [WordNodeMember]
+        public ImageEffectAccessor ImageEffect { get; }
+
+
+#if DEBUG
+        [WordNodeMember(IsEnabled = false)]
+#endif
+        public DebugAccessor Debug { get; }
 
         [WordNodeMember]
         [Obsolete("no used"), Alternative(nameof(Playlist), 39)] // ver.39
@@ -170,7 +180,7 @@ namespace NeeView
 
         private bool ShowDialogInner(string title, string message, int commands)
         {
-            var dialog = new MessageDialog(message, title);
+            var dialog = new MessageDialog(title, message);
             switch (commands)
             {
                 default:
@@ -211,7 +221,7 @@ namespace NeeView
         private static string? ShowInputDialogInner(string title, string? message, string? text)
         {
             var component = new InputDialogComponent(message, text);
-            var dialog = new MessageDialog(component, title);
+            var dialog = new MessageDialog(title, component);
             dialog.Commands.Add(UICommands.OK);
             dialog.Commands.Add(UICommands.Cancel);
             var result = dialog.ShowDialog(App.Current.MainWindow);
@@ -267,7 +277,7 @@ namespace NeeView
             {
                 try
                 {
-                    await FileIO.DeleteAsync(path);
+                    await FileIO.DeleteAsync(path, CancellationToken.None);
                 }
                 catch (OperationCanceledException)
                 {

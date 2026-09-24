@@ -1,21 +1,24 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class FilmStripConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class FilmStripConfig : ObservableObject
     {
-        private bool _isEnabled;
-        private bool _isHideFilmStrip;
-        private double _imageWidth = 96.0;
-        private bool _isVisibleNumber;
-        private bool _isSelectedCenter;
-        private bool _isManipulationBoundaryFeedbackEnabled = true;
-        private bool _isVisiblePlaylistMark;
-        private bool _isWheelMovePage;
-        private bool _isDetailPopupEnabled = true;
+        [DefaultEquality] private bool _isEnabled;
+        [DefaultEquality] private bool _isHideFilmStrip;
+        [DefaultEquality] private bool _isHideFilmStripInAutoHideMode = true;
+        [DefaultEquality] private double _imageWidth = 96.0;
+        [DefaultEquality] private bool _isVisibleNumber;
+        [DefaultEquality] private bool _isSelectedCenter;
+        [DefaultEquality] private bool _isManipulationBoundaryFeedbackEnabled = true;
+        [DefaultEquality] private bool _isVisiblePlaylistMark;
+        [DefaultEquality] private FilmStripMouseWheelAction _mouseWheelAction = FilmStripMouseWheelAction.MoveSelection;
+        [DefaultEquality] private bool _isDetailPopupEnabled = true;
 
 
         /// <summary>
@@ -29,7 +32,7 @@ namespace NeeView
         }
 
         /// <summary>
-        /// フィルムストリップ自動的に隠す
+        /// フィルムストリップ自動的に隠す 
         /// </summary>
         [PropertyMember]
         public bool IsHideFilmStrip
@@ -39,13 +42,23 @@ namespace NeeView
         }
 
         /// <summary>
+        /// フィルムストリップ自動的に隠す (自動非表示モード)
+        /// </summary>
+        [PropertyMember]
+        public bool IsHideFilmStripInAutoHideMode
+        {
+            get { return _isHideFilmStripInAutoHideMode; }
+            set { SetProperty(ref _isHideFilmStripInAutoHideMode, value); }
+        }
+
+        /// <summary>
         /// サムネイルサイズ
         /// </summary>
         [PropertyRange(32, 512, TickFrequency = 8, IsEditable = true, Format = "{0} × {0}")]
         public double ImageWidth
         {
             get { return _imageWidth; }
-            set { SetProperty(ref _imageWidth, Math.Max(value, 32)); }
+            set { SetProperty(ref _imageWidth, AppMath.Round(Math.Max(value, 32))); }
         }
 
         /// <summary>
@@ -89,13 +102,13 @@ namespace NeeView
         }
 
         /// <summary>
-        /// ホイール操作でページ移動
+        /// マウスホイール挙動
         /// </summary>
         [PropertyMember]
-        public bool IsWheelMovePage
+        public FilmStripMouseWheelAction MouseWheelAction
         {
-            get { return _isWheelMovePage; }
-            set { SetProperty(ref _isWheelMovePage, value); }
+            get { return _mouseWheelAction; }
+            set { SetProperty(ref _mouseWheelAction, value); }
         }
 
         /// <summary>
@@ -127,7 +140,37 @@ namespace NeeView
             set { ImageWidth = (int)value; }
         }
 
+        /// <summary>
+        /// ホイール操作でページ移動
+        /// </summary>
+        [Obsolete, Alternative(nameof(MouseWheelAction), 46, ScriptErrorLevel.Warning)] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public bool IsWheelMovePage
+        {
+            get { return MouseWheelAction == FilmStripMouseWheelAction.MovePage; }
+            set { MouseWheelAction = value ? FilmStripMouseWheelAction.MovePage : FilmStripMouseWheelAction.MoveSelection; }
+        }
+
         #endregion
+    }
+
+
+    public enum FilmStripMouseWheelAction
+    {
+        /// <summary>
+        /// 選択移動
+        /// </summary>
+        MoveSelection,
+
+        /// <summary>
+        /// ページ移動
+        /// </summary>
+        MovePage,
+
+        /// <summary>
+        /// コマンド依存
+        /// </summary>
+        CommandDependent,
     }
 }
 

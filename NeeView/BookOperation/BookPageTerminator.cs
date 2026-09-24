@@ -51,35 +51,31 @@ namespace NeeView
         {
             if (_pageTerminating > 0) return;
 
-            // TODO ここでSlideShowを参照しているが、引数で渡すべきでは？
-            if (SlideShow.Current.IsPlayingSlideShow && Config.Current.SlideShow.IsSlideShowByLoop)
+            var pageEndAction = SlideShow.Current.IsPlaying
+                ? Config.Current.SlideShow.PageEndAction
+                : Config.Current.Book.PageEndAction;
+
+            switch (pageEndAction)
             {
-                _control.MoveToFirst(sender);
-            }
-            else
-            {
-                switch (Config.Current.Book.PageEndAction)
-                {
-                    case PageEndAction.NextBook:
-                        PageEndAction_NextBook(sender, e);
-                        break;
+                case PageEndAction.NextBook:
+                    PageEndAction_NextBook(sender, e);
+                    break;
 
-                    case PageEndAction.Loop:
-                        PageEndAction_Loop(sender, e);
-                        break;
+                case PageEndAction.Loop:
+                    PageEndAction_Loop(sender, e);
+                    break;
 
-                    case PageEndAction.SeamlessLoop:
-                        // nop.
-                        break;
+                case PageEndAction.SeamlessLoop:
+                    // nop.
+                    break;
 
-                    case PageEndAction.Dialog:
-                        PageEndAction_Dialog(sender, e);
-                        break;
+                case PageEndAction.Dialog:
+                    PageEndAction_Dialog(sender, e);
+                    break;
 
-                    default:
-                        PageEndAction_None(sender, e, true);
-                        break;
-                }
+                default:
+                    PageEndAction_None(sender, e, true);
+                    break;
             }
         }
 
@@ -113,21 +109,36 @@ namespace NeeView
             {
                 if (e.Direction < 0)
                 {
-                    await BookshelfFolderList.Current.PrevFolder(false, Config.Current.Book.ResetNextBookPage ? BookLoadOption.LastPage : BookLoadOption.None);
+                    await BookshelfFolderList.Current.PrevFolder(false, CreateNextBookLoadOption(BookLoadOption.LastPage));
                 }
                 else
                 {
-                    await BookshelfFolderList.Current.NextFolder(false, Config.Current.Book.ResetNextBookPage ? BookLoadOption.FirstPage : BookLoadOption.None);
+                    await BookshelfFolderList.Current.NextFolder(false, CreateNextBookLoadOption(BookLoadOption.FirstPage));
                 }
             });
         }
 
+        private BookLoadOption CreateNextBookLoadOption(BookLoadOption optionWhenContinue)
+        {
+            return Config.Current.Book.ResetNextBookPageMode switch
+            {
+                ResetNextBookPageMode.Reset
+                    => BookLoadOption.FirstPage,
+                ResetNextBookPageMode.Continue
+                    => optionWhenContinue,
+                _
+                    => BookLoadOption.None,
+            };
+        }
+
         private void PageEndAction_None(object? sender, PageTerminatedEventArgs e, bool notify)
         {
-            if (SlideShow.Current.IsPlayingSlideShow)
+            if (SlideShow.Current.IsPlaying)
             {
                 // スライドショー解除
-                SlideShow.Current.PageEndAction();
+                SlideShow.Current.Stop();
+                var message = CommandTable.Current.GetElement("ToggleSlideShow").GetStateExecuteMessage(false);
+                InfoMessage.Current.SetMessage(InfoMessageType.Notify, message);
             }
 
             // 通知。本の場合のみ処理。メディアでは不要
@@ -149,6 +160,7 @@ namespace NeeView
         private void PageEndAction_Dialog(object? sender, PageTerminatedEventArgs e)
         {
             Interlocked.Increment(ref _pageTerminating);
+            SlideShow.Current.Suspend();
 
             AppDispatcher.BeginInvoke(() =>
             {
@@ -159,6 +171,7 @@ namespace NeeView
                 finally
                 {
                     Interlocked.Decrement(ref _pageTerminating);
+                    SlideShow.Current.Resume();
                 }
             });
         }
@@ -166,16 +179,19 @@ namespace NeeView
         private void PageEndAction_DialogCore(object? sender, PageTerminatedEventArgs e)
         {
             var title = (e.Direction < 0) ? TextResources.GetString("Notice.FirstPage") : TextResources.GetString("Notice.LastPage");
-            var dialog = new MessageDialog(TextResources.GetString("PageEndDialog.Message"), title);
+            var dialog = new MessageDialogContext(title, TextResources.GetString("PageEndDialog.Message"));
             var nextCommand = new UICommand("PageEndAction.NextBook");
             var loopCommand = new UICommand("PageEndAction.Loop");
             var noneCommand = new UICommand("PageEndAction.None");
             dialog.Commands.Add(nextCommand);
             dialog.Commands.Add(loopCommand);
             dialog.Commands.Add(noneCommand);
-            dialog.CloseWhenDeactivated = true;
 
-            var result = dialog.ShowDialog(App.Current.MainWindow);
+            var owner = MainViewManager.Current.GetWindowContainingMainView() ?? App.Current.MainWindow;
+            var result = dialog.ShowPopupDialog(owner);
+
+            // 枠外クリックによるページ移動に反応しないよう、マウス入力をキャンセルする
+            MainViewManager.Current.CancelMouseInput();
 
             if (result.Command == nextCommand)
             {

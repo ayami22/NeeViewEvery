@@ -1,18 +1,20 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class ImageTrimConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ImageTrimConfig : ObservableObject
     {
         private const double _maxRate = 0.9;
 
-        private bool _isEnabled;
-        private double _top;
-        private double _bottom;
-        private double _left;
-        private double _right;
+        [DefaultEquality] private bool _isEnabled;
+        [DefaultEquality] private double _top;
+        [DefaultEquality] private double _bottom;
+        [DefaultEquality] private double _left;
+        [DefaultEquality] private double _right;
 
 
         [PropertyMember(IsVisible = false)]
@@ -29,12 +31,12 @@ namespace NeeView
             get { return _left; }
             set
             {
-                if (SetProperty(ref _left, MathUtility.Clamp(value, 0.0, _maxRate)))
+                if (SetProperty(ref _left, AppMath.Round(MathUtility.Clamp(value, 0.0, _maxRate))))
                 {
                     if (_left + _right > _maxRate)
                     {
                         _right = _maxRate - _left;
-                        RaisePropertyChanged(nameof(Right));
+                        OnPropertyChanged(nameof(Right));
                     }
                 }
             }
@@ -46,12 +48,12 @@ namespace NeeView
             get { return _right; }
             set
             {
-                if (SetProperty(ref _right, MathUtility.Clamp(value, 0.0, _maxRate)))
+                if (SetProperty(ref _right, AppMath.Round(MathUtility.Clamp(value, 0.0, _maxRate))))
                 {
                     if (_left + _right > _maxRate)
                     {
                         _left = _maxRate - _right;
-                        RaisePropertyChanged(nameof(Left));
+                        OnPropertyChanged(nameof(Left));
                     }
                 }
             }
@@ -64,12 +66,12 @@ namespace NeeView
             get { return _top; }
             set
             {
-                if (SetProperty(ref _top, MathUtility.Clamp(value, 0.0, _maxRate)))
+                if (SetProperty(ref _top, AppMath.Round(MathUtility.Clamp(value, 0.0, _maxRate))))
                 {
                     if (_top + _bottom > _maxRate)
                     {
                         _bottom = _maxRate - _top;
-                        RaisePropertyChanged(nameof(Bottom));
+                        OnPropertyChanged(nameof(Bottom));
                     }
                 }
             }
@@ -81,12 +83,12 @@ namespace NeeView
             get { return _bottom; }
             set
             {
-                if (SetProperty(ref _bottom, MathUtility.Clamp(value, 0.0, _maxRate)))
+                if (SetProperty(ref _bottom, AppMath.Round(MathUtility.Clamp(value, 0.0, _maxRate))))
                 {
                     if (_top + _bottom > _maxRate)
                     {
                         _top = _maxRate - _bottom;
-                        RaisePropertyChanged(nameof(Top));
+                        OnPropertyChanged(nameof(Top));
                     }
                 }
             }

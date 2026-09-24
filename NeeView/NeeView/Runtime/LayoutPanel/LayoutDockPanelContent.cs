@@ -1,9 +1,12 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Controls;
 
 namespace NeeView.Runtime.LayoutPanel
@@ -28,7 +31,7 @@ namespace NeeView.Runtime.LayoutPanel
         }
     }
 
-    public class LayoutDockPanelContent : BindableBase
+    public class LayoutDockPanelContent : ObservableObject
     {
         private LayoutPanelCollection? _selectedItem;
         private LayoutPanelCollection? _lastSelectedItem;
@@ -74,7 +77,7 @@ namespace NeeView.Runtime.LayoutPanel
                     {
                         _lastSelectedItem = _selectedItem;
                     }
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -322,57 +325,31 @@ namespace NeeView.Runtime.LayoutPanel
 
         #region Memento
 
-        public class Memento
+        public LayoutDockPanelContentMemento CreateMemento()
         {
-            public List<PanelLayout> PanelLayout { get; set; } = new();
-
-            public string? SelectedItem { get; set; }
-
-            // NOTE: 旧バージョンでの読み込みでエラーにさせないためにJSON出力している
-            [Obsolete] // ver 40.0
-            public List<List<string>> Panels { get; set; } = new();
-        }
-
-        public class PanelLayout
-        {
-            public PanelLayout()
-            {
-            }
-
-            public PanelLayout(LayoutPanelCollection collection)
-            {
-                Orientation = collection.Orientation;
-                Panels = collection.Select(e => e.Key).ToList();
-            }
-
-            public PanelLayout(Orientation orientation, List<string> panels)
-            {
-                Orientation = orientation;
-                Panels = panels;
-            }
-
-            public Orientation Orientation { get; set; } = Orientation.Vertical;
-            public List<string> Panels { get; set; } = new();
-        }
-
-        public Memento CreateMemento()
-        {
-            var memento = new Memento();
-            memento.PanelLayout = Items.Select(e => new PanelLayout(e.Orientation, e.Select(x => x.Key).ToList())).ToList();
+            var memento = new LayoutDockPanelContentMemento();
+            memento.PanelLayout = Items.Select(e => new LayoutDockPanelLayout(e.Orientation, e.Select(x => x.Key).ToList())).ToList();
             memento.SelectedItem = SelectedItem?.First().Key;
             return memento;
         }
 
-        public void Restore(Memento memento)
+        public void Restore(LayoutDockPanelContentMemento memento)
         {
             if (memento == null) return;
 
             Clear();
 
 #pragma warning disable CS0612 // 型またはメンバーが旧型式です
-            if (memento.Panels is not null && !memento.PanelLayout.Any())
+            if (memento.PanelLayoutV1 is not null && !memento.PanelLayout.Any())
             {
-                memento.PanelLayout = memento.Panels.Select(e => new PanelLayout(Orientation.Vertical, e)).ToList();
+                memento.PanelLayout = memento.PanelLayoutV1.Select(e => new LayoutDockPanelLayout(e.Orientation, e.Panels)).ToList();
+                memento.PanelLayoutV1 = null;
+            }
+
+            if (memento.PanenLayoutV0 is not null && !memento.PanelLayout.Any())
+            {
+                memento.PanelLayout = memento.PanenLayoutV0.Select(e => new LayoutDockPanelLayout(Orientation.Vertical, e)).ToList();
+                memento.PanenLayoutV0 = null;
             }
 #pragma warning restore CS0612 // 型またはメンバーが旧型式です
 
@@ -394,4 +371,114 @@ namespace NeeView.Runtime.LayoutPanel
     }
 
 
+    [Equatable(Explicit = true)]
+    public partial class LayoutDockPanelContentMemento
+    {
+        [JsonPropertyName("PanelLayoutV2")]
+        [OrderedEquality]
+        public List<LayoutDockPanelLayout> PanelLayout { get; set; } = new();
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [DefaultEquality]
+        public string? SelectedItem { get; set; }
+
+        #region Obsolete
+
+        [Obsolete] // ver 40.0
+        [JsonPropertyName("Panels")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<List<string>>? PanenLayoutV0 { get; set; }
+
+        [Obsolete] // ver 46.0
+        [JsonPropertyName("PanelLayout")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LayoutDockPanelLayoutV1>? PanelLayoutV1 { get; set; }
+
+        #endregion
+    }
+
+
+    // V1
+    [Obsolete]
+    public class LayoutDockPanelLayoutV1
+    {
+        public LayoutDockPanelLayoutV1(Orientation orientation, List<string> panels)
+        {
+            Orientation = orientation;
+            Panels = panels;
+        }
+
+        public Orientation Orientation { get; set; } = Orientation.Vertical;
+        public List<string> Panels { get; set; } = new();
+    }
+
+
+    // V2
+    [JsonConverter(typeof(JsonLayoutDockPanelLayoutConverter))]
+    [Equatable]
+    public partial class LayoutDockPanelLayout
+    {
+        public LayoutDockPanelLayout()
+        {
+        }
+
+        public LayoutDockPanelLayout(LayoutPanelCollection collection)
+        {
+            Orientation = collection.Orientation;
+            Panels = collection.Select(e => e.Key).ToList();
+        }
+
+        public LayoutDockPanelLayout(Orientation orientation, List<string> panels)
+        {
+            Orientation = orientation;
+            Panels = panels;
+        }
+
+        public Orientation Orientation { get; set; } = Orientation.Vertical;
+
+        [OrderedEquality]
+        public List<string> Panels { get; set; } = new();
+
+        public static LayoutDockPanelLayout Parse(string s)
+        {
+            var tokens = s.Split(':');
+
+            Orientation orientation = Orientation.Vertical;
+            List<string> panels = new();
+
+            if (tokens.Length >= 1)
+            {
+                orientation = Enum.Parse<Orientation>(tokens[0]);
+            }
+
+            if (tokens.Length >= 2)
+            {
+                panels = tokens[1].Split(',').ToList();
+            }
+
+            return new LayoutDockPanelLayout(orientation, panels);
+        }
+
+        public override string ToString()
+        {
+            return Orientation.ToString() + ":" + string.Join(',', Panels);
+        }
+    }
+
+
+    public sealed class JsonLayoutDockPanelLayoutConverter : JsonConverter<LayoutDockPanelLayout>
+    {
+        public override LayoutDockPanelLayout? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var s = reader.GetString();
+            if (s is null) return new();
+
+            return LayoutDockPanelLayout.Parse(s);
+        }
+
+        public override void Write(Utf8JsonWriter writer, LayoutDockPanelLayout value, JsonSerializerOptions options)
+        {
+            writer.WriteStringValue(value.ToString());
+        }
+    }
 }

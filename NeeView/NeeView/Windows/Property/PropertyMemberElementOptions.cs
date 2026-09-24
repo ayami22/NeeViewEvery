@@ -1,4 +1,5 @@
 ﻿using NeeLaboratory.Collection;
+using NeeView.Setting;
 using System;
 using System.Collections.Generic;
 
@@ -14,6 +15,11 @@ namespace NeeView.Windows.Property
         public string? Name { get; set; }
 
         /// <summary>
+        /// 説明(上書き用)
+        /// </summary>
+        public string? Tips { get; set; }
+
+        /// <summary>
         /// 空欄時に表示する文字列
         /// </summary>
         public string? EmptyValue { get; set; }
@@ -22,6 +28,16 @@ namespace NeeView.Windows.Property
         /// EnumValueでの選択項目指定
         /// </summary>
         public Dictionary<Enum, string>? EnumMap { get; set; }
+
+        /// <summary>
+        /// Integerでの選択項目指定
+        /// </summary>
+        public KeyValuePairList<int, string>? IntegerMap { get; set; }
+
+        /// <summary>
+        /// Integerでの選択項目取得
+        /// </summary>
+        public Func<KeyValuePairList<int, string>>? GetIntegerMapFunc { get; set; }
 
         /// <summary>
         /// Stringsでの選択項目指定
@@ -37,6 +53,11 @@ namespace NeeView.Windows.Property
         /// ソースのデフォルトインスタンス取得
         /// </summary>
         public Func<object>? GetDefaultSource { get; set; }
+
+        /// <summary>
+        /// Visibility Property Value
+        /// </summary>
+        public VisibilityPropertyValue? VisibilityValue { get; set; }
     }
 
 }

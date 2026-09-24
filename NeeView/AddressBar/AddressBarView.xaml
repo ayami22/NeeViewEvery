@@ -37,7 +37,7 @@
                         </DataTemplate>
                     </Setter.Value>
                 </Setter>
-                <Setter Property="Command" Value="{Binding DataContext.MoveToHistory, RelativeSource={RelativeSource FindAncestor, AncestorType=ContextMenu}}" />
+                <Setter Property="Command" Value="{Binding DataContext.MoveToHistoryCommand, RelativeSource={RelativeSource FindAncestor, AncestorType=ContextMenu}}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />
             </Style>
 
@@ -59,6 +59,22 @@
         <DockPanel VerticalAlignment="Top" Margin="2,2">
 
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" UseLayoutRounding="True">
+
+                <Button Style="{StaticResource AddressIconButton}" Command="{Binding BookCommands[ToggleSlideShow]}" TabIndex="20">
+                    <Image>
+                        <Image.Style>
+                            <Style TargetType="Image">
+                                <Setter Property="Source" Value="{StaticResource ic_slideshow_24px}"/>
+                                <Setter Property="ToolTip" Value="{properties:TextBinding Word.SlideShow}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SlideShow.IsPlaying}" Value="True">
+                                        <Setter Property="Source" Value="{StaticResource ic_pause_24px}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Image.Style>
+                    </Image>
+                </Button>
 
                 <Button Style="{StaticResource AddressIconButton}" Command="{Binding BookCommands[TogglePageOrientation]}" TabIndex="20">
                     <Image>
@@ -82,11 +98,11 @@
                         <Image.Style>
                             <Style TargetType="Image">
                                 <Setter Property="Source" Value="{StaticResource ic_crop_original_24px}"/>
-                                <Setter Property="ToolTip" Value="{properties:TextBinding ToggleIsPanoramaCommand.Off}"/>
+                                <Setter Property="ToolTip" Value="{Binding PanoramaOff, Mode=OneTime}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Config.Book.IsPanorama}" Value="True">
                                         <Setter Property="Source" Value="{StaticResource ic_image_24px}"/>
-                                        <Setter Property="ToolTip" Value="{properties:TextBinding ToggleIsPanoramaCommand.On}"/>
+                                        <Setter Property="ToolTip" Value="{Binding PanoramaOn, Mode=OneTime}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -151,7 +167,7 @@
 
                 <Button x:Name="SettingButton" Style="{StaticResource AddressIconButton}" Command="{Binding ToggleSettingWindowCommand}" TabIndex="23"
                         Visibility="{Binding Config.MenuBar.IsSettingsButtonEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        ToolTip="{properties:TextBinding Word.Settings}">
+                        ToolTip="{properties:TextBinding Word.Settings}" Padding="2,4,2,2">
                     <Image Source="{StaticResource ic_settings_24px}" />
                 </Button>
                 

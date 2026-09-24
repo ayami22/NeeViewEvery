@@ -1,12 +1,14 @@
-﻿using NeeView.Windows.Property;
+﻿using Generator.Equals;
+using NeeView.Windows.Property;
 using System;
 
 namespace NeeView
 {
-    public class OpenExternalAppAsCommandParameter : CommandParameter
+    [Equatable(Explicit = true)]
+    public partial class OpenExternalAppAsCommandParameter : CommandParameter
     {
-        private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
-        private int _index;
+        [DefaultEquality] private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
+        [DefaultEquality] private int _index;
 
 
         /// <summary>
@@ -22,7 +24,7 @@ namespace NeeView
         /// <summary>
         /// 選択された外部アプリの番号。0 は未選択
         /// </summary>
-        [PropertyMember(NoteConverter = typeof(IntToExternalAppString))]
+        [PropertyIntegers(MapGenerator = typeof(ExternalAppMapGenerator))]
         public int Index
         {
             get { return _index; }

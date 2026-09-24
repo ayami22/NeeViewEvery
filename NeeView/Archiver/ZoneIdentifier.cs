@@ -23,7 +23,7 @@ namespace NeeView
             try
             {
                 var zoneIdentifierPath = GetZoneIdentifierPath(path);
-                if (File.Exists(zoneIdentifierPath))
+                if (FileIO.FileExists(zoneIdentifierPath))
                 {
                     var bytes = File.ReadAllBytes(zoneIdentifierPath);
                     return new ZoneIdentifier(bytes);
@@ -37,12 +37,12 @@ namespace NeeView
             return null;
         }
 
-        public static async ValueTask<ZoneIdentifier?> ReadAsync(string path, CancellationToken token)
+        public static async Task<ZoneIdentifier?> ReadAsync(string path, CancellationToken token)
         {
             try
             {
                 var zoneIdentifierPath = GetZoneIdentifierPath(path);
-                if (File.Exists(zoneIdentifierPath))
+                if (FileIO.FileExists(zoneIdentifierPath))
                 {
                     var bytes = await File.ReadAllBytesAsync(zoneIdentifierPath, token);
                     return new ZoneIdentifier(bytes);
@@ -71,7 +71,7 @@ namespace NeeView
             }
         }
 
-        public async ValueTask WriteAsync(string path, CancellationToken token)
+        public async Task WriteAsync(string path, CancellationToken token)
         {
             if (_bytes is null) return;
 

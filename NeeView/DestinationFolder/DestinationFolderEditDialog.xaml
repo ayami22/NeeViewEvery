@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:NeeView"
-        xmlns:nvc="clr-namespace:NeeView.Windows.Controls"
+        xmlns:nwc="clr-namespace:NeeView.Windows.Controls"
         xmlns:properties="clr-namespace:NeeView.Properties"
         mc:Ignorable="d"
         Title="{properties:TextBinding DestinationFolderEditDialog.Title}"
@@ -13,10 +13,6 @@
 
     <Window.Resources>
         <ResourceDictionary>
-            
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/Styles/TextBoxIcons.xaml"/>
-            </ResourceDictionary.MergedDictionaries>
 
             <Style x:Key="ButtonStyle" TargetType="Button" BasedOn="{StaticResource NVDialogButton}" />
 
@@ -50,7 +46,7 @@
             <TextBox Grid.Column="1" Grid.Row="0" VerticalAlignment="Center" Text="{Binding Name}" />
 
             <TextBlock Grid.Column="0" Grid.Row="1" Style="{StaticResource HeaderStyle}" Text="{properties:TextBinding Word.Path}" />
-            <nvc:FileNameBox Grid.Column="1" Grid.Row="1" VerticalAlignment="Center" Text="{Binding Path, Mode=TwoWay}" FileDialogType="Directory" Note="{properties:TextBinding DestinationFolderEditDialog.Path.Remarks}" />
+            <nwc:FileNameBox Grid.Column="1" Grid.Row="1" VerticalAlignment="Center" Text="{Binding Path, Mode=TwoWay}" FileDialogType="Directory" Note="{properties:TextBinding DestinationFolderEditDialog.Path.Remarks}" />
         </Grid>
         
     </DockPanel>

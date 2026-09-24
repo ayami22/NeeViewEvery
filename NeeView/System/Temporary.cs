@@ -1,4 +1,5 @@
 ﻿using NeeView.Properties;
+using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -64,7 +65,7 @@ namespace NeeView
             TempRootPath = path ?? TempRootPathDefault;
             if (validate && TempRootPath != TempRootPathDefault)
             {
-                if (!Directory.Exists(TempRootPath))
+                if (!FileIO.DirectoryExists(TempRootPath))
                 {
                     ToastService.Current.Show(new Toast(string.Format(CultureInfo.InvariantCulture, TextResources.GetString("Notice.TemporaryErrorDirectoryNotFound"), TempRootPath), TextResources.GetString("Notice.TemporaryErrorTitle"), ToastIcon.Error));
                     TempRootPath = TempRootPathDefault;
@@ -109,6 +110,34 @@ namespace NeeView
             return TemporaryTools.CreateTempFileName(TempCacheDirectory, name);
         }
 
+        /// <summary>
+        /// ファイルの作業用ファイル名を生成
+        /// </summary>
+        /// <remarks>
+        /// プロセスIDとランダム文字列を追加することで衝突を回避している
+        /// </remarks>
+        /// <param name="name">元のファイル名</param>
+        /// <returns>テンポラリファイル名</returns>
+        public static string CreateWorkFileName(string path)
+        {
+            var pid = Environment.ProcessId;
+            var token = RandomString(4);
+            return $"{path}.{pid}-{token}";
+        }
+
+        private static string RandomString(int length)
+        {
+            var random = Random.Shared;
+            Span<char> s = stackalloc char[length];
+
+            for (int i = 0; i < length; i++)
+            {
+                int v = random.Next(36);
+                s[i] = (char)(v < 26 ? 'a' + v : '0' + (v - 26));
+            }
+
+            return new string(s);
+        }
 
         /// <summary>
         /// アプリのテンポラリフォルダーを削除

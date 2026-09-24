@@ -1,5 +1,6 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 
@@ -45,7 +46,7 @@ namespace NeeView
     /// <summary>
     /// マウス入力処理既定クラス
     /// </summary>
-    public abstract class MouseInputBase : BindableBase
+    public abstract class MouseInputBase : ObservableObject
     {
         /// <summary>
         /// 状態遷移通知
@@ -157,6 +158,7 @@ namespace NeeView
         /// <param name="parameter"></param>
         protected void SetState(MouseInputState state, object? parameter = null)
         {
+            Debug.Assert(state != MouseInputState.Normal, "Please use ResetState for state transitions.");
             StateChanged?.Invoke(this, new MouseInputStateEventArgs(state, parameter));
         }
 

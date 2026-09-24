@@ -60,6 +60,14 @@ namespace NeeView
             menu.ItemsSource = _vm.GetHistory(+1, 10);
         }
 
+        /// <summary>
+        /// フォルダーツリーにフォーカス
+        /// </summary>
+        public void FocusContentTreeAtOnce()
+        {
+            this.FolderTree.FocusAtOnce();
+        }
+
         #region UI Accessor
 
         public PageSortMode GetSortMode()

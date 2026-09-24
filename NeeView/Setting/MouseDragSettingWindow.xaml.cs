@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.Input;
 using NeeView.Properties;
 using System.Collections.Generic;
 using System.Windows;
@@ -20,6 +20,8 @@ namespace NeeView.Setting
             InitializeComponent();
 
             this.Loaded += MouseDragSettingWindow_Loaded;
+            this.Closing += MouseDragSettingWindow_Closing;
+            this.Closed += MouseDragSettingWindow_Closed;
             this.KeyDown += MouseDragSettingWindow_KeyDown;
 
             _memento = DragActionTable.Current.CreateDragActionCollection(false);
@@ -42,13 +44,30 @@ namespace NeeView.Setting
             }
 
             // ESCでウィンドウを閉じる
-            this.InputBindings.Add(new KeyBinding(new RelayCommand(Close), new KeyGesture(Key.Escape)));
+            this.InputBindings.Add(new KeyBinding(CloseWindowCommand, new KeyGesture(Key.Escape)));
         }
 
+        [RelayCommand]
+        private void CloseWindow()
+        {
+            this.Close();
+        }
 
         private void MouseDragSettingWindow_Loaded(object sender, RoutedEventArgs e)
         {
             this.OkButton.Focus();
+        }
+
+        private void MouseDragSettingWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+        {
+            this.MouseGesture.Decide();
+            DragActionTable.Current.RestoreDragActionCollection(_memento);
+
+            this.DialogResult = true;
+        }
+
+        private void MouseDragSettingWindow_Closed(object? sender, System.EventArgs e)
+        {
         }
 
         private void MouseDragSettingWindow_KeyDown(object sender, KeyEventArgs e)
@@ -60,18 +79,7 @@ namespace NeeView.Setting
             }
         }
 
-
-
         private void OkButton_Click(object sender, RoutedEventArgs e)
-        {
-            this.MouseGesture.Decide();
-            DragActionTable.Current.RestoreDragActionCollection(_memento);
-
-            this.DialogResult = true;
-            this.Close();
-        }
-
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             this.Close();
         }

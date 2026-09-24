@@ -1,6 +1,9 @@
 ﻿//#define LOCAL_DEBUG
 using NeeLaboratory.Generators;
+using NeeView.Collections.ObjectModel;
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
@@ -9,6 +12,7 @@ namespace NeeView
     public class ObjectMergeOption
     {
         public bool IsIgnoreEnabled { get; set; } = true;
+        public Func<Type, PropertyInfo, bool>? IsIgnoreProperty { get; internal set; }
     }
 
     [LocalDebug]
@@ -46,6 +50,10 @@ namespace NeeView
                 {
                     LocalDebug.WriteLine($"Merge: {property.Name} is ignore");
                 }
+                else if (options.IsIgnoreEnabled && options.IsIgnoreProperty?.Invoke(type, property) == true)
+                {
+                    LocalDebug.WriteLine($"Merge: {property.Name} is ignore by option");
+                }
                 else if (property.GetSetMethod(false) == null)
                 {
                     LocalDebug.WriteLine($"Merge: {property.Name} is readonly");
@@ -60,13 +68,50 @@ namespace NeeView
                 }
                 else if (property.PropertyType.GetInterfaces().Contains(typeof(System.Collections.ICollection)))
                 {
-                    throw new NotImplementedException();
+                    if (property.PropertyType.GetInterfaces().Contains(typeof(System.Collections.IList)))
+                    {
+                        // NOTE: かなり限定的な実装になっているので、必要に応じて拡張する
+                        var listA1 = property.GetValue(a1) as IList;
+                        var listA2 = property.GetValue(a2) as IList;
+
+                        if (listA1 is null || listA2 is null)
+                        {
+                            throw new NotSupportedException("List instance is null");
+                        }
+
+                        var newList = new List<object>();
+                        foreach (var item in listA2)
+                        {
+                            var itemType = item.GetType();
+                            var newItem = Activator.CreateInstance(itemType)!;
+                            Merge(newItem, item, options);
+                            newList.Add(newItem);
+                        }
+
+                        if (listA1 is IResetCollection listResetA1)
+                        {
+                            listResetA1.Reset(newList);
+                        }
+                        else
+                        {
+                            listA1.Clear();
+                            foreach (var item in newList)
+                            {
+                                listA1.Add(item);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        throw new NotImplementedException();
+                    }
                 }
                 else
                 {
                     if (v1 == null)
                     {
-                        v1 = Activator.CreateInstance(property.PropertyType);
+                        var instanceType = v2 == null ? property.PropertyType : v2.GetType();
+                        v1 = Activator.CreateInstance(instanceType);
                         if (v1 is null) throw new InvalidOperationException();
                         property.SetValue(a1, v1);
                     }

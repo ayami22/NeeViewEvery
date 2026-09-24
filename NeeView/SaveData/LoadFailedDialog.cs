@@ -26,13 +26,13 @@ namespace NeeView
             var textBox = new System.Windows.Controls.TextBox()
             {
                 IsReadOnly = true,
-                Text = TextResources.GetString(Message) + System.Environment.NewLine + ex.Message,
+                Text = GetMessageString(ex),
                 TextWrapping = System.Windows.TextWrapping.Wrap,
                 VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled,
             };
 
-            var dialog = new MessageDialog(textBox, TextResources.GetString(Title));
+            var dialog = new MessageDialog(GetTitleString(), textBox);
             dialog.SizeToContent = System.Windows.SizeToContent.Manual;
             dialog.Height = 320.0;
             dialog.ResizeMode = System.Windows.ResizeMode.CanResize;
@@ -44,6 +44,16 @@ namespace NeeView
 
             var result = dialog.ShowDialog();
             return result.Command == OKCommand || CancelCommand == null;
+        }
+
+        protected virtual string GetTitleString()
+        {
+            return TextResources.GetString(Title);
+        }
+
+        protected virtual string GetMessageString(Exception ex)
+        {
+            return TextResources.GetString(Message) + System.Environment.NewLine + ex.Message;
         }
     }
 }

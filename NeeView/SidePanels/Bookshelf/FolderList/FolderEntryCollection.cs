@@ -4,7 +4,6 @@ using NeeLaboratory.Generators;
 using NeeLaboratory.Linq;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -42,7 +41,7 @@ namespace NeeView
         public override FolderOrderClass FolderOrderClass => FolderOrderClass.Normal;
 
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             await Task.Run(() => InitializeItems(null, token), token);
         }
@@ -55,20 +54,16 @@ namespace NeeView
 
             if (string.IsNullOrWhiteSpace(Place.SimplePath))
             {
-                this.Items = new ObservableCollection<FolderItem>(DriveInfo.GetDrives().Select(e => _folderItemFactory.CreateFolderItem(e)).WhereNotNull());
+                SetItems(DriveInfo.GetDrives().Select(e => _folderItemFactory.CreateFolderItem(e)).WhereNotNull());
                 return;
             }
             else
             {
                 var directory = new DirectoryInfo(Place.SimplePath);
 
-                if (!directory.Exists)
+                if (!FileIO.Exists(directory))
                 {
-                    var items = new ObservableCollection<FolderItem>
-                    {
-                        _folderItemFactory.CreateFolderItemEmpty()
-                    };
-                    this.Items = items;
+                    SetItems([]);
                 }
                 else
                 {
@@ -101,17 +96,12 @@ namespace NeeView
                         var folderOrder = folderOrderHint.HasValue ? folderOrderHint.Value : FolderOrder;
                         var list = Sort(items, folderOrder, token);
 
-                        if (!list.Any())
-                        {
-                            list.Add(_folderItemFactory.CreateFolderItemEmpty());
-                        }
-
-                        this.Items = new ObservableCollection<FolderItem>(list);
+                        SetItems(list);
                     }
                     catch (Exception ex)
                     {
                         Debug.WriteLine(ex.Message);
-                        this.Items = new ObservableCollection<FolderItem>() { _folderItemFactory.CreateFolderItemEmpty() };
+                        SetItems([]);
                         return;
                     }
                 }
@@ -258,7 +248,7 @@ namespace NeeView
             {
                 return;
             }
-            
+
             RequestCreate(new QueryPath(e.FullPath));
         }
 

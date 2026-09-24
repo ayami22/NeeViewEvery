@@ -249,7 +249,7 @@ namespace NeeView
 
         #region DragDrop
 
-        public async ValueTask DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
+        public async Task DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
         {
             var items = this.ListBox.SelectedItems
                 .Cast<PlaylistItem>()
@@ -272,8 +272,6 @@ namespace NeeView
                 var text = string.Join(System.Environment.NewLine, items.Select(e => e.Path));
                 e.Data.SetText(text);
             }
-
-            await Task.CompletedTask;
         }
 
         private void ListBox_PreviewDragEnter(object sender, DragEventArgs e)
@@ -405,7 +403,7 @@ namespace NeeView
             return false;
         }
 
-        private async ValueTask<List<PlaylistItem>?> GetPlaylistItemsAsync(DragEventArgs e, bool copyMaybe, CancellationToken token)
+        private async Task<List<PlaylistItem>?> GetPlaylistItemsAsync(DragEventArgs e, bool copyMaybe, CancellationToken token)
         {
             var entries = e.Data.GetData<PlaylistListBoxItemCollection>();
             if (entries is not null)
@@ -437,7 +435,7 @@ namespace NeeView
             return null;
         }
 
-        private async ValueTask<List<PlaylistItem>?> CreatePlaylistItems(IEnumerable<string> paths, CancellationToken token)
+        private async Task<List<PlaylistItem>?> CreatePlaylistItems(IEnumerable<string> paths, CancellationToken token)
         {
             var validPaths = await _vm.ValidatePlaylistItemPath(paths, token);
             var collection = _vm.Items;
@@ -693,7 +691,7 @@ namespace NeeView
                 {
                     menuItem.Items.Add(new MenuItem()
                     {
-                        Header = System.IO.Path.GetFileNameWithoutExtension(path),
+                        Header = MenuItemTools.EscapeMenuItemString(System.IO.Path.GetFileNameWithoutExtension(path)),
                         Command = MoveToAnotherCommand,
                         CommandParameter = path
                     });
@@ -727,9 +725,9 @@ namespace NeeView
         // 表示/非表示イベント
         private async void PlaylistListBox_IsVisibleChanged(object? sender, DependencyPropertyChangedEventArgs e)
         {
-            _vm.Visibility = (bool)e.NewValue ? Visibility.Visible : Visibility.Hidden;
+            _vm.IsVisible = (bool)e.NewValue;
 
-            if (_vm.Visibility == Visibility.Visible)
+            if (_vm.IsVisible)
             {
                 ////_vm.UpdateItems();
                 this.ListBox.UpdateLayout();
@@ -752,7 +750,7 @@ namespace NeeView
             AppDispatcher.BeginInvoke(() =>
             {
                 this.ListBox.UpdateLayout();
-                _thumbnailLoader?.Load();
+                _thumbnailLoader?.Load(true);
             });
         }
 

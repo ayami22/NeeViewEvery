@@ -26,10 +26,12 @@ namespace NeeView
         private readonly DelayAction _delaySaveBookmark;
         private readonly IntervalAction _delaySaveHistory;
         private readonly DelayAction _delaySaveFolderConfig;
+        private readonly DelayAction _delaySaveQuickAccess;
         private readonly UserSettingWatcher _userSettingWatcher = new UserSettingWatcher();
         private readonly BookmarkWatcher _bookmarkWatcher = new BookmarkWatcher();
         private readonly PlaylistWatcher _playlistWatcher = new PlaylistWatcher();
         private readonly FolderConfigWatcher _folderConfigWatcher = new FolderConfigWatcher();
+        private readonly QuickAccessWatcher _quickAccessWatcher = new QuickAccessWatcher();
         private readonly DisposableCollection _disposables = new();
         private bool _disposedValue = false;
 
@@ -38,6 +40,7 @@ namespace NeeView
             _delaySaveBookmark = new DelayAction(() => SaveBookmark(true), TimeSpan.FromSeconds(0.5));
             _delaySaveHistory = new IntervalAction(() => SaveHistory(true), TimeSpan.FromMinutes(5.0));
             _delaySaveFolderConfig = new DelayAction(() => SaveFolderConfig(true), TimeSpan.FromSeconds(5.0));
+            _delaySaveQuickAccess = new DelayAction(() => SaveQuickAccess(true), TimeSpan.FromSeconds(0.5));
         }
 
 
@@ -59,6 +62,7 @@ namespace NeeView
             {
                 if (disposing)
                 {
+                    _quickAccessWatcher.Dispose();
                     _folderConfigWatcher.Dispose();
                     _playlistWatcher.Dispose();
                     _bookmarkWatcher.Dispose();
@@ -67,6 +71,7 @@ namespace NeeView
                     _delaySaveBookmark.Dispose();
                     _delaySaveHistory.Dispose();
                     _delaySaveFolderConfig.Dispose();
+                    _delaySaveQuickAccess.Dispose();
                 }
                 _disposedValue = true;
             }
@@ -78,9 +83,32 @@ namespace NeeView
             GC.SuppressFinalize(this);
         }
 
+        public void Suspend()
+        {
+            if (_disposedValue) return;
+
+            _userSettingWatcher.Suspend();
+            _bookmarkWatcher.Suspend();
+            _playlistWatcher.Suspend();
+            _folderConfigWatcher.Suspend();
+            _quickAccessWatcher.Suspend();
+        }
+
+        public void Resume()
+        {
+            if (_disposedValue) return;
+
+            _userSettingWatcher.Resume();
+            _bookmarkWatcher.Resume();
+            _playlistWatcher.Resume();
+            _folderConfigWatcher.Resume();
+            _quickAccessWatcher.Resume();
+        }
 
         public void DisposeWatcher()
         {
+            _quickAccessWatcher.Dispose();
+            _folderConfigWatcher.Dispose();
             _playlistWatcher.Dispose();
             _bookmarkWatcher.Dispose();
             _userSettingWatcher.Dispose();
@@ -89,14 +117,14 @@ namespace NeeView
         private void QuickAccessCollection_RoutedValuePropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             LocalDebug.WriteLine($"PropertyName={e.PropertyName}");
-            _delaySaveBookmark.Request();
+            _delaySaveQuickAccess.Request();
         }
 
         private void QuickAccessCollection_RoutedCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
             LocalDebug.WriteLine($"Action={e.Action}");
             if (e.Action == NotifyCollectionChangedAction.Reset) return;
-            _delaySaveBookmark.Request();
+            _delaySaveQuickAccess.Request();
         }
 
         private void BookmarkCollection_BookmarkChanged(object? sender, BookmarkCollectionChangedEventArgs e)
@@ -156,10 +184,11 @@ namespace NeeView
             _delaySaveBookmark.Flush();
             _delaySaveHistory.Flush();
             _delaySaveFolderConfig.Flush();
+            _delaySaveQuickAccess.Flush();
             PlaylistHub.Current.Flush();
         }
 
-        public void SaveUserSetting(bool sync, bool handleException)
+        public void SaveUserSetting(bool handleException)
         {
             if (_disposedValue) return;
 
@@ -171,16 +200,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                var message = TextResources.GetString("FailedToSaveDataDialog.Setting.Message") + System.Environment.NewLine + ex.Message;
-                if (handleException)
-                {
-                    ToastService.Current.Show(new Toast(message, TextResources.GetString("FailedToSaveDataDialog.Title"), ToastIcon.Error));
-                    return;
-                }
-                else
-                {
-                    throw new IOException(message, ex);
-                }
+                HandleSaveFailedException(ex, handleException, TextResources.GetString("Word.Settings"));
             }
         }
 
@@ -197,16 +217,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                var message = TextResources.GetString("FailedToSaveDataDialog.History.Message") + System.Environment.NewLine + ex.Message;
-                if (handleException)
-                {
-                    ToastService.Current.Show(new Toast(message, TextResources.GetString("FailedToSaveDataDialog.Title"), ToastIcon.Error));
-                    return;
-                }
-                else
-                {
-                    throw new IOException(message, ex);
-                }
+                HandleSaveFailedException(ex, handleException, TextResources.GetString("Word.History"));
             }
         }
 
@@ -224,16 +235,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                var message = TextResources.GetString("FailedToSaveDataDialog.Bookmark.Message") + System.Environment.NewLine + ex.Message;
-                if (handleException)
-                {
-                    ToastService.Current.Show(new Toast(message, TextResources.GetString("FailedToSaveDataDialog.Title"), ToastIcon.Error));
-                    return;
-                }
-                else
-                {
-                    throw new IOException(message, ex);
-                }
+                HandleSaveFailedException(ex, handleException, TextResources.GetString("Word.Bookmark"));
             }
         }
 
@@ -251,19 +253,41 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                var message = TextResources.GetString("FailedToSaveDataDialog.FolderConfig.Message") + System.Environment.NewLine + ex.Message;
-                if (handleException)
-                {
-                    ToastService.Current.Show(new Toast(message, TextResources.GetString("FailedToSaveDataDialog.Title"), ToastIcon.Error));
-                    return;
-                }
-                else
-                {
-                    throw new IOException(message, ex);
-                }
+                HandleSaveFailedException(ex, handleException, TextResources.GetString("Word.FolderConfig"));
             }
         }
 
+        public void SaveQuickAccess(bool handleException)
+        {
+            if (_disposedValue) return;
+
+            LocalDebug.WriteLine($"Save QuickAccess");
+
+            try
+            {
+                _delaySaveQuickAccess?.Cancel();
+                SaveData.Current.SaveQuickAccess();
+                _quickAccessWatcher.Reset();
+            }
+            catch (Exception ex)
+            {
+                HandleSaveFailedException(ex, handleException, TextResources.GetString("Word.QuickAccess"));
+            }
+        }
+
+        private static void HandleSaveFailedException(Exception ex, bool handleException, string arg)
+        {
+            var caption = TextResources.GetFormatString("Notice.FailedToSave", arg);
+            var message = ex.Message;
+            if (handleException)
+            {
+                ToastService.Current.Show(new Toast(message, caption, ToastIcon.Error));
+            }
+            else
+            {
+                throw new IOException(caption + System.Environment.NewLine + message, ex);
+            }
+        }
 
         private static void RemoveHistoryIfNotSave()
         {
@@ -278,12 +302,12 @@ namespace NeeView
         /// <summary>
         /// すべてのセーブ処理を行う
         /// </summary>
-        public void SaveAll(bool sync, bool handleException)
+        public void SaveAll(bool handleException)
         {
             if (_disposedValue) return;
 
             Flush();
-            SaveUserSetting(sync, handleException);
+            SaveUserSetting(handleException);
 
             RemoveHistoryIfNotSave();
             RemoveBookmarkIfNotSave();
@@ -296,6 +320,7 @@ namespace NeeView
             _bookmarkWatcher.Reset();
             _playlistWatcher.Reset();
             _folderConfigWatcher.Reset();
+            _quickAccessWatcher.Reset();
         }
     }
 }

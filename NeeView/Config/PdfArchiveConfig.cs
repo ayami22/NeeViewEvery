@@ -1,26 +1,28 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 using System;
 using System.Windows;
 
 namespace NeeView
 {
-    public class PdfArchiveConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class PdfArchiveConfig : ObservableObject
     {
         public static bool IsPdfArchiveSupported => GetPdfRenderer() == PdfRenderer.Pdfium || Windows10Tools.IsWindows10_OrGreater(10240);
 
         public static FileTypeCollection DefaultSupportFileTypes { get; } = new FileTypeCollection(".pdf");
 
-        private bool _isEnabled = true;
-        private Size _renderSize = new(1920, 1080);
-        private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private Size _renderSize = new(1920, 1080);
+        [DefaultEquality] private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
 
 
         [PropertyMember]
         public bool IsEnabled
         {
             get { return _isEnabled && IsPdfArchiveSupported; }
-            set { if (_isEnabled != value) { _isEnabled = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _isEnabled, value); }
         }
 
         [PropertyMember]

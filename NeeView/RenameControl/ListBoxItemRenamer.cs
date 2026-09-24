@@ -36,20 +36,22 @@ namespace NeeView
         {
             if (_toolTipService is null) return;
             _toolTipService.IsToolTipEnabled = false;
+            HoverPreviewService.Current.IsEnabled = false;
         }
 
         protected virtual void EndRename()
         {
             if (_toolTipService is null) return;
             _toolTipService.IsToolTipEnabled = true;
+            HoverPreviewService.Current.IsEnabled = true;
         }
 
-        public async ValueTask RenameAsync(TItem item)
+        public async Task RenameAsync(TItem item)
         {
             await RenameLoopAsync(_listBox, item);
         }
 
-        private async ValueTask RenameLoopAsync(ListBox listBox, TItem? item)
+        private async Task RenameLoopAsync(ListBox listBox, TItem? item)
         {
             BeginRename();
             try
@@ -117,7 +119,7 @@ namespace NeeView
         }
 
 
-        public async ValueTask RenameAsync(TItem item)
+        public async Task RenameAsync(TItem item)
         {
             BeginRename();
             try

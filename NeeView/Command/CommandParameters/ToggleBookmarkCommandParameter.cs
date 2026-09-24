@@ -1,12 +1,15 @@
-﻿using NeeView.Windows.Property;
+﻿using Generator.Equals;
+using NeeView.Windows.Property;
+using System.Windows.Controls;
 
 namespace NeeView
 {
-    public class ToggleBookmarkCommandParameter : CommandParameter
+    [Equatable(Explicit = false)]
+    public partial class ToggleBookmarkCommandParameter : ToggleCommandParameter
     {
-        private string? _folder;
+        [DefaultEquality] private string? _folder;
 
-        [PropertyMember]
+        [PropertyMember(Orientation = Orientation.Vertical)]
         public string? Folder
         {
             get => _folder;

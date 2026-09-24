@@ -1,23 +1,27 @@
-﻿using System;
+﻿//#define LOCAL_DEBUG
+
+using NeeLaboratory.Generators;
+using NeeView.Properties;
+using System;
 using System.Diagnostics;
 using System.IO;
 
 
 namespace NeeView
 {
-    public class SaveData
+    [LocalDebug]
+    public partial class SaveData
     {
         public const string BackupExtension = ".bak";
 
         static SaveData() => Current = new SaveData();
         public static SaveData Current { get; }
 
-        private string? _pagemarkFilenameToDelete;
-        private bool _historyMergeFlag;
-        private DateTime _historyLastWriteTime;
+        private FileStamp _historyFileStamp = new();
         private FileStamp _userSettingFileStamp = new();
         private FileStamp _bookmarkFileStamp = new();
         private FileStamp _folderConfigFileStamp = new();
+        private FileStamp _quickAccessFileStamp = new();
 
         // 設定のバックアップを１起動に付き１回に制限するフラグ
         private bool _backupOnce = true;
@@ -33,6 +37,7 @@ namespace NeeView
         public static string HistoryFilePath => Config.Current.History.HistoryFilePath;
         public static string BookmarkFilePath => Config.Current.Bookmark.BookmarkFilePath;
         public static string FolderConfigFilePath => Config.Current.Bookshelf.FolderConfigFilePath;
+        public static string QuickAccessFilePath => Config.Current.Bookshelf.QuickAccessFilePath;
 
 
         public bool IsEnableSave { get; private set; } = true;
@@ -78,7 +83,7 @@ namespace NeeView
             using (ProcessLock.Lock())
             {
                 var filename = App.Current.Option.SettingFilename;
-                if (File.Exists(filename))
+                if (FileIO.FileExists(filename))
                 {
                     var fileStamp = FileStamp.Create(filename);
                     var failedDialog = new UserSettingLoadFailedDialog(cancellable);
@@ -106,14 +111,34 @@ namespace NeeView
             using (ProcessLock.Lock())
             {
                 var filename = HistoryFilePath;
-                var failedDialog = new LoadFailedDialog("Notice.LoadHistoryFailed", "Notice.LoadHistoryFailedTitle");
+                var failedDialog = new LoadFailedFormatDialog("Notice.FailedToLoad", TextResources.GetString("Word.History"));
 
                 var fileInfo = new FileInfo(filename);
-                if (fileInfo.Exists)
+                if (!FileIO.Exists(fileInfo))
                 {
-                    BookHistoryCollection.Memento? memento = SafetyLoad(BookHistoryCollection.Memento.Load, HistoryFilePath, failedDialog);
-                    BookHistoryCollection.Current.Restore(memento, true);
-                    _historyLastWriteTime = fileInfo.GetSafeLastWriteTime();
+                    return;
+                }
+
+                var fileStamp = FileStamp.Create(filename);
+                if (fileStamp == _historyFileStamp)
+                {
+                    LocalDebug.WriteLine($"Skip since the timestamps are the same.");
+                    return;
+                }
+                _historyFileStamp = fileStamp;
+
+                BookHistoryCollectionMemento? memento = SafetyLoad(BookHistoryCollectionMemento.Load, HistoryFilePath, failedDialog);
+                var result = BookHistoryCollection.Current.Restore(memento, true);
+                LocalDebug.WriteLine($"Loaded: {result}");
+
+                // History から FolderConfig を復元した場合、フォーマット移行を確定させるために保存
+                if (result.HasFlag(BookHistoryCollection.RestoreResult.RestoreFolderConfig))
+                {
+                    SaveDataSync.Current.SaveFolderConfig(true);
+                    if (result.HasFlag(BookHistoryCollection.RestoreResult.RestoreHistory))
+                    {
+                        SaveDataSync.Current.SaveHistory(true);
+                    }
                 }
             }
         }
@@ -128,7 +153,7 @@ namespace NeeView
         {
             using (ProcessLock.Lock())
             {
-                if (!File.Exists(filename))
+                if (!FileIO.FileExists(filename))
                 {
                     return;
                 }
@@ -139,9 +164,19 @@ namespace NeeView
                     return;
                 }
                 _bookmarkFileStamp = fileStamp;
-                var failedDialog = new LoadFailedDialog("Notice.LoadBookmarkFailed", "Notice.LoadBookmarkFailedTitle");
-                BookmarkCollection.Memento? memento = SafetyLoad(BookmarkCollection.Memento.Load, filename, failedDialog);
-                BookmarkCollection.Current.Restore(memento);
+                var failedDialog = new LoadFailedFormatDialog("Notice.FailedToLoad", TextResources.GetString("Word.Bookmark"));
+                BookmarkCollectionMemento? memento = SafetyLoad(BookmarkCollectionMemento.Load, filename, failedDialog);
+                var result = BookmarkCollection.Current.Restore(memento);
+
+                // Bookmark から QuickAccess を復元した場合、フォーマットを確定させるために保存
+                if (result.HasFlag(BookmarkCollection.RestoreResult.RestoreQuickAccess))
+                {
+                    SaveDataSync.Current.SaveQuickAccess(true);
+                    if (result.HasFlag(BookmarkCollection.RestoreResult.RestoreBookmark))
+                    {
+                        SaveDataSync.Current.SaveBookmark(true);
+                    }
+                }
             }
         }
 
@@ -155,7 +190,7 @@ namespace NeeView
         {
             using (ProcessLock.Lock())
             {
-                if (!File.Exists(filename))
+                if (!FileIO.FileExists(filename))
                 {
                     return;
                 }
@@ -166,9 +201,36 @@ namespace NeeView
                     return;
                 }
                 _folderConfigFileStamp = fileStamp;
-                var failedDialog = new LoadFailedDialog("Notice.LoadFolderConfigFailed", "Notice.LoadFolderConfigFailedTitle");
-                FolderConfigCollection.Memento? memento = SafetyLoad(FolderConfigCollection.Memento.Load, filename, failedDialog);
+                var failedDialog = new LoadFailedFormatDialog("Notice.FailedToLoad", TextResources.GetString("Word.FolderConfig"));
+                FolderConfigCollectionMemento? memento = SafetyLoad(FolderConfigCollectionMemento.Load, filename, failedDialog);
                 FolderConfigCollection.Current.Restore(memento);
+            }
+        }
+
+        public void LoadQuickAccess()
+        {
+            LoadQuickAccess(QuickAccessFilePath);
+        }
+
+        // クイックアクセス設定読み込み
+        public void LoadQuickAccess(string filename)
+        {
+            using (ProcessLock.Lock())
+            {
+                if (!FileIO.FileExists(filename))
+                {
+                    return;
+                }
+
+                var fileStamp = FileStamp.Create(filename);
+                if (fileStamp == _quickAccessFileStamp)
+                {
+                    return;
+                }
+                _quickAccessFileStamp = fileStamp;
+                var failedDialog = new LoadFailedFormatDialog("Notice.FailedToLoad", TextResources.GetString("Word.QuickAccess"));
+                QuickAccessCollectionMemento? memento = SafetyLoad(QuickAccessCollectionMemento.Load, filename, failedDialog);
+                QuickAccessCollection.Current.Restore(memento);
             }
         }
 
@@ -185,6 +247,9 @@ namespace NeeView
             }
             catch (Exception ex)
             {
+                Trace.TraceError($"Failed to Load {path}");
+                Trace.TraceError(ex.ToString());
+
                 if (loadFailedDialog != null)
                 {
                     var result = AppDispatcher.Invoke(() => loadFailedDialog.ShowDialog(ex));
@@ -193,6 +258,7 @@ namespace NeeView
                         throw new OperationCanceledException();
                     }
                 }
+
                 return null;
             }
         }
@@ -205,7 +271,7 @@ namespace NeeView
         {
             var old = path + BackupExtension;
 
-            if (File.Exists(path))
+            if (FileIO.FileExists(path))
             {
                 try
                 {
@@ -213,7 +279,7 @@ namespace NeeView
                 }
                 catch
                 {
-                    if (File.Exists(old))
+                    if (FileIO.FileExists(old))
                     {
                         loadBackupCallback?.Invoke();
                         return load(old);
@@ -224,7 +290,7 @@ namespace NeeView
                     }
                 }
             }
-            else if (File.Exists(old))
+            else if (FileIO.FileExists(old))
             {
                 return load(old);
             }
@@ -266,7 +332,7 @@ namespace NeeView
 
                 // バックアップファイルも削除
                 var backup = filename + ".old";
-                if (File.Exists(backup))
+                if (FileIO.FileExists(backup))
                 {
                     Debug.WriteLine($"Remove: {backup}");
                     FileIO.DeleteFile(backup);
@@ -284,20 +350,25 @@ namespace NeeView
 
             using (ProcessLock.Lock())
             {
-                //Debug.WriteLine("SaveData.SaveHistory(): saving.");
+                LocalDebug.WriteLine("Saving...");
                 var bookHistoryMemento = BookHistoryCollection.Current.CreateMemento();
+                bool isMerged = false;
 
                 try
                 {
-                    // NOTE: 一度マージが発生したらその後は常にマージを行う。負荷が高いのが問題。
+                    // 既に更新されている場合はマージしてから保存する
                     var fileInfo = new FileInfo(HistoryFilePath);
-                    if (fileInfo.Exists && (_historyMergeFlag || fileInfo.GetSafeLastWriteTime() > _historyLastWriteTime))
+                    if (FileIO.Exists(fileInfo))
                     {
-                        //Debug.WriteLine("SaveData.SaveHistory(): merge.");
-                        var failedDialog = new LoadFailedDialog("Notice.LoadHistoryFailed", "Notice.LoadHistoryFailedTitle");
-                        var margeMemento = SafetyLoad(BookHistoryCollection.Memento.Load, HistoryFilePath, failedDialog);
-                        bookHistoryMemento.Merge(margeMemento);
-                        _historyMergeFlag = true;
+                        var fileStamp = FileStamp.Create(HistoryFilePath);
+                        if (fileStamp != _historyFileStamp)
+                        {
+                            LocalDebug.WriteLine("Merge.");
+                            var failedDialog = new LoadFailedFormatDialog("Notice.FailedToLoad", TextResources.GetString("Word.History"));
+                            var margeMemento = SafetyLoad(BookHistoryCollectionMemento.Load, HistoryFilePath, failedDialog);
+                            bookHistoryMemento.Merge(margeMemento);
+                            isMerged = true;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -306,7 +377,12 @@ namespace NeeView
                 }
 
                 SafetySave(bookHistoryMemento.Save, HistoryFilePath, false);
-                _historyLastWriteTime = new FileInfo(HistoryFilePath).GetSafeLastWriteTime();
+                if (!isMerged)
+                {
+                    // 履歴マージされていないときはタイムスタンプ更新
+                    // マージされたときはタイムスタンプを変えないことで保存時に毎回マージされるようにしている
+                    _historyFileStamp = FileStamp.Create(HistoryFilePath);
+                }
             }
         }
 
@@ -355,23 +431,11 @@ namespace NeeView
         }
 
         /// <summary>
-        /// 必要であるならば、古い設定ファイルを削除
-        /// </summary>
-        public void DeleteLegacyPagemark()
-        {
-            if (_pagemarkFilenameToDelete == null) return;
-
-            DeleteLegacyFile(_pagemarkFilenameToDelete);
-            _pagemarkFilenameToDelete = null;
-        }
-
-        /// <summary>
         /// フォルダー設定をファイルに保存
         /// </summary>
         public void SaveFolderConfig()
         {
             if (!IsEnableSave) return;
-            //if (!Config.Current.Bookshelf.IsSaveFolderConfig) return;
 
             using (ProcessLock.Lock())
             {
@@ -382,38 +446,44 @@ namespace NeeView
         }
 
         /// <summary>
+        /// クイックアクセスをファイルに保存
+        /// </summary>
+        public void SaveQuickAccess()
+        {
+            if (!IsEnableSave) return;
+
+            using (ProcessLock.Lock())
+            {
+                var quickAccessCollectionMemento = QuickAccessCollection.Current.CreateMemento();
+                SafetySave(quickAccessCollectionMemento.Save, QuickAccessFilePath, false);
+                _folderConfigFileStamp = FileStamp.Create(QuickAccessFilePath);
+            }
+        }
+
+        /// <summary>
         /// アプリ強制終了でもファイルがなるべく破壊されないような保存
         /// </summary>
         /// <param name="save">SAVE関数</param>
         /// <param name="path">保存ファイル名</param>
         /// <param name="createBackup">バックアップを作る</param>
-        private static void SafetySave(Action<string> save, string path, bool createBackup)
+        private static void SafetySave(Action<string, string?> save, string path, bool createBackup)
         {
             if (save is null) throw new ArgumentNullException(nameof(save));
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentNullException(nameof(path));
 
-            var newFileName = path + ".new.tmp";
             var backupFileName = createBackup ? path + BackupExtension : null;
 
             lock (App.Current.Lock)
             {
-                if (File.Exists(path))
+                try
                 {
-                    try
-                    {
-                        File.Delete(newFileName);
-                        save(newFileName);
-                        File.Replace(newFileName, path, backupFileName);
-                    }
-                    catch
-                    {
-                        File.Delete(newFileName);
-                        throw;
-                    }
+                    save(path, backupFileName);
                 }
-                else
+                catch (Exception ex)
                 {
-                    save(path);
+                    Trace.TraceError($"Failed to Save {path}");
+                    Trace.TraceError(ex.ToString());
+                    throw;
                 }
             }
         }

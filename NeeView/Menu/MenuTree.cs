@@ -60,7 +60,7 @@ namespace NeeView
         {
             Root.Clear();
 
-            var children = CreateDefault().Root.ToList();
+            var children = CreateDefault().Root.CloneChildren();
             foreach (var node in children)
             {
                 node.RemoveSelf();
@@ -113,8 +113,8 @@ namespace NeeView
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleVisibleAddressBar" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleHideMenu" }),
                     new TreeListNode<MenuElement>(new SeparatorMenuElement()),
-                    new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleVisibleThumbnailList" }),
-                    new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleHideThumbnailList" }),
+                    new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleVisibleFilmStrip" }),
+                    new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleHideFilmStrip" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleVisiblePageSlider" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ToggleHidePageSlider" }),
                     new TreeListNode<MenuElement>(new SeparatorMenuElement()),
@@ -218,6 +218,7 @@ namespace NeeView
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "CopyBook" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "CopyBookToFolderAs" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "MoveBookToFolderAs" }),
+                    new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "ExportBookAs" }),
                     new TreeListNode<MenuElement>(new SeparatorMenuElement()),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "DeleteBook" }),
                     new TreeListNode<MenuElement>(new CommandMenuElement() { CommandName = "RenameBook" }),

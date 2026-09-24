@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.Input;
 using NeeView.Properties;
 using NeeView.Windows.Property;
 using System;
@@ -42,7 +42,7 @@ namespace NeeView.Setting
     /// <summary>
     /// Setting: Window
     /// </summary>
-    public class SettingPageWindow : SettingPage
+    public partial class SettingPageWindow : SettingPage
     {
         public SettingPageWindow() : base(TextResources.GetString("SettingPage.Window"))
         {
@@ -63,7 +63,7 @@ namespace NeeView.Setting
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Theme, nameof(ThemeConfig.CustomThemeFolder)))
             {
                 IsStretch = true,
-                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Window.Theme.OpenCustomThemeFolder"), OpenCustomThemeFolder),
+                SubContent = UIElementTools.CreateHyperlink(TextResources.GetString("SettingPage.Window.Theme.OpenCustomThemeFolder"), OpenCustomThemeFolderCommand),
             });
             this.Items.Add(section);
 
@@ -73,24 +73,19 @@ namespace NeeView.Setting
             this.Items.Add(section);
 
             section = new SettingItemSection(TextResources.GetString("SettingPage.Window.Advance"));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Window, nameof(WindowConfig.IsAutoHideScrollBar))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Window, nameof(WindowConfig.IsCaptionEmulateInFullScreen))));
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Window, nameof(WindowConfig.MouseActivateAndEat))));
+            section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.Window, nameof(WindowConfig.AllowActivateOnDrop))));
             this.Items.Add(section);
         }
 
-        #region Commands
-        private RelayCommand? _openCustomThemeFolder;
-        public RelayCommand OpenCustomThemeFolder
-        {
-            get { return _openCustomThemeFolder = _openCustomThemeFolder ?? new RelayCommand(OpenCustomThemeFolder_Execute); }
-        }
 
-        private void OpenCustomThemeFolder_Execute()
+        [RelayCommand]
+        private void OpenCustomThemeFolder()
         {
             ThemeManager.OpenCustomThemeFolder();
         }
-        #endregion
-
     }
 
 
@@ -126,7 +121,7 @@ namespace NeeView.Setting
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.WindowTitle, nameof(WindowTitleConfig.WindowTitleFormat1))) { IsStretch = true });
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.WindowTitle, nameof(WindowTitleConfig.WindowTitleFormat2))) { IsStretch = true });
             section.Children.Add(new SettingItemProperty(PropertyMemberElement.Create(Config.Current.WindowTitle, nameof(WindowTitleConfig.WindowTitleFormatMedia))) { IsStretch = true });
-            section.Children.Add(new SettingItemNote(TextResources.GetString("SettingPage.WindowTitle.Note"), TextResources.GetString("SettingPage.WindowTitle.Note.Title")));
+            section.Children.Add(new SettingItemNote(TitleStringFormatTools.CreateHelpText(), TextResources.GetString("TitleStringFormat.Note.Title")));
 
             this.Items = new List<SettingItem>() { section };
         }

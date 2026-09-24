@@ -1,4 +1,5 @@
-﻿using NeeView.Properties;
+﻿using NeeLaboratory.Linq;
+using NeeView.Properties;
 using NeeView.Text.SimpleHtmlBuilder;
 using NeeView.Windows.Property;
 using System;
@@ -50,6 +51,7 @@ namespace NeeView
                 <table>
                     <tr><th>@_ScriptManual.S1.P3.T00</th><th>@_ScriptManual.S1.P3.T01</th></tr>
                     <tr><td>&#64;args</td><td>@_ScriptManual.S1.P3.T61</td></tr>
+                    <tr><td>&#64;argsDescription</td><td>@_ScriptManual.S1.P3.T71</td></tr>
                     <tr><td>&#64;description</td><td>@_ScriptManual.S1.P3.T21</td></tr>
                     <tr><td>&#64;mouseGesture</td><td>@_ScriptManual.S1.P3.T41</td></tr>
                     <tr><td>&#64;name</td><td>@_ScriptManual.S1.P3.T11</td></tr>
@@ -252,6 +254,12 @@ namespace NeeView
 
                 foreach (var command in group.OrderBy(e => e.Order))
                 {
+                    var obsoleteAttribute = command.GetType().GetCustomAttribute<ObsoleteAttribute>();
+                    if (obsoleteAttribute is not null)
+                    {
+                        continue;
+                    }
+
                     string argument = "";
                     {
                         var type = command.GetType();
@@ -278,43 +286,47 @@ namespace NeeView
                         var type = command.Parameter.GetType();
                         var title = "";
 
-                        if (command.Share != null)
+                        var parameterAttribute = (DocumentableAttribute?)Attribute.GetCustomAttributes(type, typeof(DocumentableAttribute)).FirstOrDefault();
+                        if (parameterAttribute is null || parameterAttribute.IsEnabled == true)
                         {
-                            properties = "<p style=\"color:red\">" + string.Format(CultureInfo.InvariantCulture, TextResources.GetString("CommandParameter.Share"), command.Share.Name) + "</p>";
-                        }
-
-                        foreach (PropertyInfo info in type.GetProperties())
-                        {
-                            var attribute = (PropertyMemberAttribute?)Attribute.GetCustomAttributes(info, typeof(PropertyMemberAttribute)).FirstOrDefault();
-                            if (attribute != null && attribute.IsVisible)
+                            if (command.Share != null)
                             {
-                                var titleString = PropertyMemberAttributeExtensions.GetPropertyTitle(info, attribute);
-                                if (titleString != null)
-                                {
-                                    title = titleString + " / ";
-                                }
-
-                                var enums = "";
-                                if (info.PropertyType.IsEnum)
-                                {
-                                    enums = string.Join(" / ", info.PropertyType.VisibleAliasNameDictionary().Select(e => $"\"{e.Key}\": {e.Value}")) + "<br/>";
-                                }
-
-                                var propertyName = PropertyMemberAttributeExtensions.GetPropertyName(info, attribute).TrimEnd(TextResources.GetString("Word.Period").ToArray()) + TextResources.GetString("Word.Period");
-                                var text = title + propertyName;
-
-                                var propertyTips = PropertyMemberAttributeExtensions.GetPropertyTips(info, attribute);
-                                if (propertyTips != null)
-                                {
-                                    text = text + " " + propertyTips;
-                                }
-
-                                properties = properties + $"<dt><b>{info.Name}</b>: {info.PropertyType.ToManualString()}</dt><dd>{enums + text}<dd/>";
+                                properties = "<p style=\"color:red\">" + string.Format(CultureInfo.InvariantCulture, TextResources.GetString("CommandParameter.Share"), command.Share.Name) + "</p>";
                             }
-                        }
-                        if (!string.IsNullOrEmpty(properties))
-                        {
-                            properties = "<dl>" + properties + "</dl>";
+
+                            foreach (PropertyInfo info in type.GetProperties())
+                            {
+                                var attribute = (PropertyMemberAttribute?)Attribute.GetCustomAttributes(info, typeof(PropertyMemberAttribute)).FirstOrDefault();
+                                if (attribute != null && attribute.IsVisible)
+                                {
+                                    var titleString = PropertyMemberAttributeExtensions.GetPropertyTitle(info, attribute);
+                                    if (titleString != null)
+                                    {
+                                        title = titleString + " / ";
+                                    }
+
+                                    var enums = "";
+                                    if (info.PropertyType.IsEnum)
+                                    {
+                                        enums = string.Join(" / ", info.PropertyType.VisibleAliasNameDictionary().Select(e => $"\"{e.Key}\": {e.Value}")) + "<br/>";
+                                    }
+
+                                    var propertyName = PropertyMemberAttributeExtensions.GetPropertyName(info, attribute).TrimEnd(TextResources.GetString("Word.Period").ToArray()) + TextResources.GetString("Word.Period");
+                                    var text = title + propertyName;
+
+                                    var propertyTips = PropertyMemberAttributeExtensions.GetPropertyTips(info, attribute);
+                                    if (propertyTips != null)
+                                    {
+                                        text = text + " " + propertyTips;
+                                    }
+
+                                    properties = properties + $"<dt><b>{info.Name}</b>: {info.PropertyType.ToManualString()}</dt><dd>{enums + text}<dd/>";
+                                }
+                            }
+                            if (!string.IsNullOrEmpty(properties))
+                            {
+                                properties = "<dl>" + properties + "</dl>";
+                            }
                         }
                     }
 
@@ -355,6 +367,10 @@ namespace NeeView
             var commandHost = new CommandHost();
             var root = ScriptNodeTreeBuilder.Create(commandHost, "nv");
 
+            var commandItems = CommandTable.Current.Values
+                .Select(e => CreateScriptMemberAttribute(e))
+                .WhereNotNull();
+
             var nodeItems = root.GetUnitEnumerator(null)
                 .Where(e => e.Node.Obsolete != null || e.Node.Alternative != null)
                 .Select(e => new ScriptMemberAlternative(e.FullName, e.Node.Obsolete, e.Node.Alternative) { AlternativeMessage = e.Alternative });
@@ -364,12 +380,12 @@ namespace NeeView
                 .Where(e => e.HasObsolete || e.HasAlternative)
                 .Select(e => new ScriptMemberAlternative(e.Name, e.ObsoleteAttribute, e.AlternativeAttribute));
 
-            var groups = nodeItems.Concat(classItems)
+            var groups = commandItems.Concat(nodeItems.Concat(classItems))
                 .GroupBy(e => e.Version)
                 .OrderBy(e => e.Key);
 
             // ver.40 and later
-            foreach (var group in groups.Where(e => e.Key >= 40).OrderByDescending(e => e.Key))
+            foreach (var group in groups.Where(e => e.Key >= 40).OrderByDescending(e => e.Key).ToList())
             {
                 builder.Append(CultureInfo.InvariantCulture, $"<h3>Version {group.Key}.0</h3>");
 
@@ -393,6 +409,18 @@ namespace NeeView
             }
 
             return builder;
+        }
+
+        private static ScriptMemberAlternative? CreateScriptMemberAttribute(CommandElement command)
+        {
+            var type = command.GetType();
+            var obsolete = type.GetCustomAttribute<ObsoleteAttribute>();
+            if (obsolete is null)
+            {
+                return null;
+            }
+            var alternative = type.GetCustomAttribute<AlternativeAttribute>();
+            return new ScriptMemberAlternative("nv.Command." + command.Name, obsolete, alternative);
         }
     }
 }

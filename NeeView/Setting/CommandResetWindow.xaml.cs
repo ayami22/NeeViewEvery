@@ -1,6 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Windows.Input;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 
 namespace NeeView.Setting
@@ -10,22 +8,23 @@ namespace NeeView.Setting
     /// </summary>
     public partial class CommandResetWindow : Window
     {
-        private readonly CommandResetWindowViewModel _vm;
+        private SettingPageInputScheme _page;
 
 
         public CommandResetWindow()
         {
             InitializeComponent();
 
-            _vm = new CommandResetWindowViewModel();
-            this.DataContext = _vm;
-
             this.Loaded += CommandResetWindow_Loaded;
             this.KeyDown += CommandResetWindow_KeyDown;
+
+            _page = new SettingPageInputScheme("InputScheme");
+            this.PageContent.Content = _page.Content;
         }
 
 
-        public InputScheme InputScheme => _vm.InputScheme;
+        public InputScheme InputScheme => _page.InputScheme;
+        public PageReadOrder PageReadOrder => _page.PageReadOrder;
 
 
         private void CommandResetWindow_KeyDown(object sender, KeyEventArgs e)
@@ -41,46 +40,17 @@ namespace NeeView.Setting
         {
             this.OkButton.Focus();
         }
-    }
 
-
-    public class CommandResetWindowViewModel : BindableBase
-    {
-        private InputScheme _inputScheme;
-        private RelayCommand<Window>? _okCommand;
-        private RelayCommand<Window>? _cancelCommand;
-
-        public InputScheme InputScheme
+        private void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            get { return _inputScheme; }
-            set { SetProperty(ref _inputScheme, value); }
+            DialogResult = true;
+            Close();
         }
 
-        public RelayCommand<Window> OkCommand
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
-            get { return _okCommand = _okCommand ?? new RelayCommand<Window>(OkCommand_Executed); }
-        }
-
-        public RelayCommand<Window> CancelCommand
-        {
-            get { return _cancelCommand = _cancelCommand ?? new RelayCommand<Window>(CancelCommand_Executed); }
-        }
-
-
-        private void OkCommand_Executed(Window? window)
-        {
-            if (window is null) return;
-
-            window.DialogResult = true;
-            window.Close();
-        }
-
-        private void CancelCommand_Executed(Window? window)
-        {
-            if (window is null) return;
-
-            window.DialogResult = false;
-            window.Close();
+            DialogResult = false;
+            Close();
         }
     }
 }

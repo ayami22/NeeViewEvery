@@ -96,6 +96,7 @@
                             <!-- アドレスバー -->
                             <local:AddressBarView x:Name="AddressBar" VerticalAlignment="Top"
                                     Visibility="{Binding Source={x:Static local:Config.Current}, Path=MenuBar.IsAddressBarEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    IsVisibleChanged="AddressBar_IsVisibleChanged"
                                     IsTabStop="False" />
 
                         </StackPanel>
@@ -109,11 +110,13 @@
                         <!-- スライダー -->
                         <ContentControl x:Name="DockPageSliderSocket" DockPanel.Dock="Bottom" IsTabStop="False">
                             <Grid x:Name="SliderArea">
-                                <local:PageSliderView x:Name="PageSliderView" VerticalAlignment="Bottom" KeyboardNavigation.TabNavigation="Local" TabIndex="2">
+                                <local:PageSliderView x:Name="PageSliderView" VerticalAlignment="Bottom"
+                                        IsVisibleChanged="PageSliderView_IsVisibleChanged"
+                                        KeyboardNavigation.TabNavigation="Local" TabIndex="2">
                                     <local:PageSliderView.Style>
                                         <Style TargetType="local:PageSliderView">
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ElementName=ThumbnailListArea, Path=IsContentVisible}" Value="False">
+                                                <DataTrigger Binding="{Binding ElementName=FilmStripArea, Path=IsContentVisible}" Value="False">
                                                     <Setter Property="IsBorderVisible" Value="True" />
                                                 </DataTrigger>
                                             </Style.Triggers>
@@ -126,8 +129,10 @@
                         </ContentControl>
 
                         <!-- フィルムストリップ -->
-                        <ContentControl x:Name="DockThumbnailListSocket" DockPanel.Dock="Bottom" IsTabStop="False">
-                            <local:ThumbnailListView x:Name="ThumbnailListArea" KeyboardNavigation.TabNavigation="Local" TabIndex="1" />
+                        <ContentControl x:Name="DockFilmStripSocket" DockPanel.Dock="Bottom" IsTabStop="False">
+                            <local:FilmStripView x:Name="FilmStripArea" IsFocusRequest="{Binding IsFilmStripFocusRequest}"
+                                IsVisibleChanged="FilmStripArea_IsVisibleChanged"
+                                KeyboardNavigation.TabNavigation="Local" TabIndex="1" />
                         </ContentControl>
 
                     </DockPanel>
@@ -185,19 +190,19 @@
             <!-- Status Layer -->
             <DockPanel x:Name="LayerStatusArea" VerticalAlignment="Bottom" Visibility="Visible" KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="3">
                 <behaviors:Interaction.Behaviors>
-                    <nwc:AutoHideBehavior Screen="{Binding ElementName=Root}" Dock="Bottom" IsEnabled="{Binding Model.CanHidePageSlider}" DelayTime="{Binding AutoHideConfig.AutoHideDelayTime}"
+                    <nwc:AutoHideBehavior Name="StatusAutoHide" Screen="{Binding ElementName=Root}" Dock="Bottom" IsEnabled="{Binding Model.CanHidePageSlider}" DelayTime="{Binding AutoHideConfig.AutoHideDelayTime}"
                             DelayVisibleTime="{Binding AutoHideConfig.AutoHideDelayVisibleTime}" FocusLockMode="{Binding AutoHideConfig.AutoHideFocusLockMode}"
                             IsKeyDownDelayEnabled="{Binding AutoHideConfig.IsAutoHideKeyDownDelay}" HitTestMargin="{Binding AutoHideConfig.AutoHideHitTestVerticalMargin}"
                             Description="{Binding StatusAutoHideDescription}" IsVisibleLocked="{Binding Model.IsPanelVisibleLocked}" />
                 </behaviors:Interaction.Behaviors>
                 <ContentControl x:Name="LayerPageSliderSocket" DockPanel.Dock="Bottom" IsTabStop="False" />
                 <Grid x:Name="LayerStatusAreaPadding" DockPanel.Dock="Bottom" Height="{Binding ElementName=DockPageSliderSocket, Path=ActualHeight}"
-                        Visibility="{Binding ElementName=LayerThumbnailListSocket, Path=Visibility}" />
-                <ContentControl x:Name="LayerThumbnailListSocket" DockPanel.Dock="Bottom" IsTabStop="False">
+                        Visibility="{Binding ElementName=LayerFilmStripSocket, Path=Visibility}" />
+                <ContentControl x:Name="LayerFilmStripSocket" DockPanel.Dock="Bottom" IsTabStop="False">
                     <behaviors:Interaction.Behaviors>
-                        <nwc:AutoHideBehavior Screen="{Binding ElementName=Root}" Dock="Bottom" IsEnabled="{Binding CanHideThumbnailList}" DelayTime="{Binding AutoHideConfig.AutoHideDelayTime}"
+                        <nwc:AutoHideBehavior Name="FilmStripAutoHide" Screen="{Binding ElementName=Root}" Dock="Bottom" IsEnabled="{Binding Model.CanHideFilmStrip}" DelayTime="{Binding AutoHideConfig.AutoHideDelayTime}"
                                 DelayVisibleTime="{Binding AutoHideConfig.AutoHideDelayVisibleTime}" FocusLockMode="{Binding AutoHideConfig.AutoHideFocusLockMode}"
-                                IsKeyDownDelayEnabled="{Binding AutoHideConfig.IsAutoHideKeyDownDelay}" Description="{Binding ThumbnailListAutoHideDescription}"
+                                IsKeyDownDelayEnabled="{Binding AutoHideConfig.IsAutoHideKeyDownDelay}" Description="{Binding FilmStripAutoHideDescription}"
                                 IsVisibleLocked="{Binding Model.IsPanelVisibleLocked}">
                             <nwc:AutoHideBehavior.HitTestMargin>
                                 <MultiBinding Converter="{StaticResource DoubleSumConverter}">

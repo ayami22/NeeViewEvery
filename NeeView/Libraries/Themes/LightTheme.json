@@ -16,6 +16,8 @@
     "Control.GrayText": "#FFA0A0A0",
     "Control.Accent": "#FF1188DD",
     "Control.AccentText": "#FFFFFFFF",
+    "Control.Danger": "#FFE81123",
+    "Control.DangerText": "#FFFFFFFF",
     "Control.Focus": "Control.Accent",
     "Control.MouseOver.Background": "#FFE8E8E8",
 
@@ -24,8 +26,8 @@
     "Item.MouseOver.Border": "Control.Accent/0.65",
     "Item.Selected.Background": "Control.Accent/0.25",
     "Item.Selected.Border": "Control.Accent",
-    "Item.Inactive.Background": "#3DDADADA",
-    "Item.Inactive.Border": "#FFDADADA",
+    "Item.Inactive.Background": "#3DAAAAAA",
+    "Item.Inactive.Border": "#FFAAAAAA",
 
     "Button.Background": "#FFD0D0D0",
     "Button.Foreground": "Window.Foreground",
@@ -112,6 +114,8 @@
     "SelectedMark.Foreground": "#FFFFA500",
     "CheckIcon.Foreground": "#FF44BB44",
     "BookmarkIcon.Foreground": "#FFFFA500",
-    "PlaylistItemIcon.Foreground": "#FFFFA500"
+    "PlaylistItemIcon.Foreground": "#FFFFA500",
+
+    "Tag.Background": "#FFA0A0A0"
   }
 }

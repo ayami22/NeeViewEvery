@@ -1,5 +1,7 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.Effects;
+using NeeView.Windows;
 using System;
 using System.Threading.Tasks;
 using System.Windows;
@@ -12,7 +14,7 @@ namespace NeeView
     /// <summary>
     /// MainWindow : ViewModel
     /// </summary>
-    public class MainWindowViewModel : BindableBase
+    public class MainWindowViewModel : ObservableObject
     {
         private bool _initialized;
         private MainWindowModel _model;
@@ -20,53 +22,53 @@ namespace NeeView
         private Thickness _sidePanelMargin;
         private double _canvasWidth;
         private double _canvasHeight;
+        private bool _isFilmStripFocusRequest;
+        private readonly Messenger _visibleAtOnceMessenger;
 
 
         /// <summary>
         /// コンストラクター
         /// </summary>
-        public MainWindowViewModel(MainWindowModel model)
+        public MainWindowViewModel(MainWindowModel model, Messenger visibleAtOnceMessenger)
         {
             _viewComponent = MainViewComponent.Current;
 
             MenuAutoHideDescription = new MenuAutoHideDescription(MainWindow.Current.LayerMenuSocket, MainWindow.Current.SidePanelFrame);
             StatusAutoHideDescription = new StatusAutoHideDescription(MainWindow.Current.LayerStatusArea, MainWindow.Current.SidePanelFrame);
-            ThumbnailListAutoHideDescription = new StatusAutoHideDescription(MainWindow.Current.LayerThumbnailListSocket, MainWindow.Current.SidePanelFrame);
+            FilmStripAutoHideDescription = new StatusAutoHideDescription(MainWindow.Current.LayerFilmStripSocket, MainWindow.Current.SidePanelFrame);
+
+            _visibleAtOnceMessenger = visibleAtOnceMessenger;
+            _visibleAtOnceMessenger.Subscribe<MenuVisibleAtOnceMessage>(VisibleAtOnce);
+            _visibleAtOnceMessenger.Subscribe<StatusVisibleAtOnceMessage>(VisibleAtOnce);
+            _visibleAtOnceMessenger.Subscribe<FilmStripVisibleAtOnceMessage>(VisibleAtOnce);
+            _visibleAtOnceMessenger.Subscribe<AllVisibleAtOnceMessage>(VisibleAtOnce);
+            _visibleAtOnceMessenger.Subscribe<FilmStripFocusAtOnceMessage>(FocusAtOnce);
 
             // main window model
             _model = model;
 
-            _model.AddPropertyChanged(nameof(_model.CanHideMenu),
+            _model.SubscribePropertyChanged(nameof(_model.CanHideMenu),
                 (s, e) => UpdateSidePanelMargin());
 
-            _model.AddPropertyChanged(nameof(_model.CanHidePageSlider),
-                (s, e) =>
-                {
-                    UpdateSidePanelMargin();
-                    RaisePropertyChanged(nameof(CanHideThumbnailList));
-                });
-
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.ConflictTopMargin),
+            _model.SubscribePropertyChanged(nameof(_model.CanHidePageSlider),
                 (s, e) => UpdateSidePanelMargin());
 
-            Config.Current.Panels.AddPropertyChanged(nameof(PanelsConfig.ConflictBottomMargin),
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.ConflictTopMargin),
+                (s, e) => UpdateSidePanelMargin());
+
+            Config.Current.Panels.SubscribePropertyChanged(nameof(PanelsConfig.ConflictBottomMargin),
                 (s, e) => UpdateSidePanelMargin());
 
             _model.FocusMainViewCall += Model_FocusMainViewCall;
 
-            _model.VisibleAtOnceRequest += Model_VisibleAtOnceRequest;
-
             MainWindow.Current.Activated +=
-                (s, e) => RaisePropertyChanged(nameof(IsMenuBarActive));
+                (s, e) => OnPropertyChanged(nameof(IsMenuBarActive));
 
             MainWindow.Current.Deactivated +=
-                (s, e) => RaisePropertyChanged(nameof(IsMenuBarActive));
+                (s, e) => OnPropertyChanged(nameof(IsMenuBarActive));
 
-            Config.Current.Window.AddPropertyChanged(nameof(WindowConfig.IsTopmost),
-                (s, e) => RaisePropertyChanged(nameof(IsTopmost)));
-
-            ThumbnailList.Current.AddPropertyChanged(nameof(CanHideThumbnailList),
-                (s, e) => RaisePropertyChanged(nameof(CanHideThumbnailList)));
+            Config.Current.Window.SubscribePropertyChanged(nameof(WindowConfig.IsTopmost),
+                (s, e) => OnPropertyChanged(nameof(IsTopmost)));
 
             BookHub.Current.BookChanged +=
                 (s, e) => CommandManager.InvalidateRequerySuggested();
@@ -79,11 +81,11 @@ namespace NeeView
                 };
 
             PageTitle.Current.SubscribePropertyChanged(nameof(PageTitle.Title),
-                (s, e) => AppDispatcher.Invoke(() => RaisePropertyChanged(nameof(Title))));
+                (s, e) => AppDispatcher.Invoke(() => OnPropertyChanged(nameof(Title))));
 
             // TODO: アプリの初期化処理で行うべき
             // ダウンロードフォルダー生成
-            if (!System.IO.Directory.Exists(Temporary.Current.TempDownloadDirectory))
+            if (!FileIO.DirectoryExists(Temporary.Current.TempDownloadDirectory))
             {
                 System.IO.Directory.CreateDirectory(Temporary.Current.TempDownloadDirectory);
             }
@@ -109,8 +111,7 @@ namespace NeeView
         public MainWindowController WindowController => _model.WindowController;
         public WindowTitle WindowTitle => WindowTitle.Current;
         public PageTitle PageTitle => PageTitle.Current;
-        public ThumbnailList ThumbnailList => ThumbnailList.Current;
-        public ImageEffect ImageEffect => ImageEffect.Current;
+        public FilmStrip FilmStrip => FilmStrip.Current;
         public MouseInput MouseInput => _viewComponent.MouseInput;
         public InfoMessage InfoMessage => InfoMessage.Current;
         public SidePanelFrame SidePanel => SidePanelFrame.Current;
@@ -156,14 +157,6 @@ namespace NeeView
         }
 
         /// <summary>
-        /// サムネイル一覧を非表示にできるか
-        /// </summary>
-        public bool CanHideThumbnailList
-        {
-            get { return ThumbnailList.CanHideThumbnailList && !Model.CanHidePageSlider; }
-        }
-
-        /// <summary>
         /// Menu用AutoHideBehavior補足
         /// </summary>
         public MenuAutoHideDescription MenuAutoHideDescription { get; }
@@ -173,15 +166,24 @@ namespace NeeView
         /// </summary>
         public BasicAutoHideDescription StatusAutoHideDescription { get; }
 
-        public BasicAutoHideDescription ThumbnailListAutoHideDescription { get; }
+        public BasicAutoHideDescription FilmStripAutoHideDescription { get; }
 
         public bool IsMenuBarActive => MainWindow.Current.IsActive;
+
+        /// <summary>
+        /// フィルムストリップ フォーカス要求
+        /// </summary>
+        public bool IsFilmStripFocusRequest
+        {
+            get { return _isFilmStripFocusRequest; }
+            set { SetProperty(ref _isFilmStripFocusRequest, value); }
+        }
 
 
         /// <summary>
         /// 初期化
         /// </summary>
-        private async ValueTask InitializeAsync()
+        private async Task InitializeAsync()
         {
             if (_initialized) return;
             _initialized = true;
@@ -200,7 +202,7 @@ namespace NeeView
         /// <summary>
         /// Window OnContentRendered
         /// </summary>
-        public async ValueTask ContentRenderedAsync()
+        public async Task ContentRenderedAsync()
         {
             await InitializeAsync();
         }
@@ -234,34 +236,40 @@ namespace NeeView
             FocusMainViewCall?.Invoke(sender, e);
         }
 
-        /// <summary>
-        /// パネルの一時表示要求
-        /// </summary>
-        private void Model_VisibleAtOnceRequest(object? sender, VisibleAtOnceRequestEventArgs e)
+        public void VisibleAtOnce(MenuVisibleAtOnceMessage e)
         {
-            switch (e.Key)
+            MenuAutoHideDescription.VisibleOnce(e.State);
+        }
+
+        public void VisibleAtOnce(StatusVisibleAtOnceMessage e)
+        {
+            StatusAutoHideDescription.VisibleOnce(e.State, e.FocusFilmStrip ? OnVisibleOnceFilmStrip : null);
+        }
+
+        public void VisibleAtOnce(FilmStripVisibleAtOnceMessage e)
+        {
+            FilmStripAutoHideDescription.VisibleOnce(e.State, e.FocusFilmStrip ? OnVisibleOnceFilmStrip : null);
+        }
+
+        public void VisibleAtOnce(AllVisibleAtOnceMessage e)
+        {
+            MenuAutoHideDescription.VisibleOnce(e.State);
+            StatusAutoHideDescription.VisibleOnce(e.State);
+            FilmStripAutoHideDescription.VisibleOnce(e.State);
+        }
+
+        private void OnVisibleOnceFilmStrip(bool isVisible)
+        {
+            if (isVisible)
             {
-                case "Menu":
-                    MenuAutoHideDescription.VisibleOnce(e.IsVisible);
-                    break;
-
-                case "Status":
-                    StatusAutoHideDescription.VisibleOnce(e.IsVisible);
-                    break;
-
-                case "ThumbnailList":
-                    ThumbnailListAutoHideDescription.VisibleOnce(e.IsVisible);
-                    break;
-
-                case "" or null:
-                    MenuAutoHideDescription.VisibleOnce(e.IsVisible);
-                    StatusAutoHideDescription.VisibleOnce(e.IsVisible);
-                    ThumbnailListAutoHideDescription.VisibleOnce(e.IsVisible);
-                    break;
-
-                default:
-                    throw new NotSupportedException();
+                // 可能ならばフィルムストリップをフォーカスする
+                IsFilmStripFocusRequest = true;
             }
+        }
+
+        private void FocusAtOnce(FilmStripFocusAtOnceMessage e)
+        {
+            IsFilmStripFocusRequest = true;
         }
 
         /// <summary>
@@ -280,4 +288,12 @@ namespace NeeView
             SidePanelMargin = new Thickness(0, _model.CanHideMenu ? Config.Current.Panels.ConflictTopMargin : 0, 0, _model.CanHidePageSlider ? Config.Current.Panels.ConflictBottomMargin : 0);
         }
     }
+
+
+    public record MenuVisibleAtOnceMessage(StateRequest State);
+    public record StatusVisibleAtOnceMessage(StateRequest State, bool FocusFilmStrip);
+    public record FilmStripVisibleAtOnceMessage(StateRequest State, bool FocusFilmStrip);
+    public record AllVisibleAtOnceMessage(StateRequest State);
+
+    public record FilmStripFocusAtOnceMessage();
 }

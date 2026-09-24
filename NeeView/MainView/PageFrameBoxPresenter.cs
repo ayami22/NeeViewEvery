@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.Threading.Tasks;
 using NeeView.ComponentModel;
@@ -7,11 +8,12 @@ using NeeView.Properties;
 using NeeView.Windows;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media.Animation;
 
 namespace NeeView
 {
@@ -47,8 +49,7 @@ namespace NeeView
     }
 
 
-    [NotifyPropertyChanged]
-    public partial class PageFrameBoxPresenter : INotifyPropertyChanged, IDragTransformContextFactory, IBookPageContext, IDisposable, INotifyPageFrameBoxChanged
+    public partial class PageFrameBoxPresenter : ObservableObject, IDragTransformContextFactory, IBookPageContext, IDisposable, INotifyPageFrameBoxChanged
     {
         public static PageFrameBoxPresenter Current { get; } = new PageFrameBoxPresenter();
 
@@ -56,8 +57,10 @@ namespace NeeView
         private readonly BookHub _bookHub;
         private readonly BookShareContext _shareContext;
         private bool _isLoading;
+        private string? _loadingPath;
         private string? _emptyMessage;
         private readonly ReferenceCounter _loadRequestCount = new();
+        private readonly FlagMonitor<LoadingStateFlags> _loadingMonitor = new();
         private CancellationTokenSource _openCancellationTokenSource = new();
 
         private List<Page> _viewPages = new();
@@ -79,18 +82,18 @@ namespace NeeView
 
             _shareContext = new BookShareContext(_config);
 
+            _bookHub.IsLoadingChanged += BookHub_IsLoadingChanged;
             _bookHub.LoadRequesting += BookHub_LoadRequesting;
             _bookHub.LoadRequested += BookHub_LoadRequested;
             _bookHub.BookChanging += BookHub_BookChanging;
             _bookHub.BookChanged += BookHub_BookChanged;
 
+            _loadingMonitor.Changed += LoadingMonitor_Changed;
+
             // アプリ終了前の開放予約
             ApplicationDisposer.Current.Add(this);
         }
 
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
 
         [Subscribable]
         public event EventHandler? PagesChanged;
@@ -125,6 +128,9 @@ namespace NeeView
         // ロード中通知
         [Subscribable]
         public event EventHandler<BookPathEventArgs>? Loading;
+
+        [Subscribable]
+        public event EventHandler<BookLoadingChangedEventArgs>? IsLoadingChanged;
 
         [Subscribable]
         public event EventHandler<ViewPageChangedEventArgs>? ViewPageChanged;
@@ -221,9 +227,7 @@ namespace NeeView
         /// </summary>
         public void SaveLastBookMemento()
         {
-            if (_box is null) return;
-
-            if (Config.Current.StartUp.IsOpenLastBook)
+            if (Config.Current.StartUp.IsOpenLastBook && _box is not null)
             {
                 var bookMemento = _box.BookMementoControl.CreateBookMement();
                 Config.Current.StartUp.LastBook = bookMemento;
@@ -232,6 +236,23 @@ namespace NeeView
             {
                 Config.Current.StartUp.LastBook = null;
             }
+        }
+
+        private void LoadingMonitor_Changed(object? sender, FlagMonitorChangedEventArgs<LoadingStateFlags> e)
+        {
+            if (e.IsActiveChanged)
+            {
+                _isLoading = e.IsActive;
+                IsLoadingChanged?.Invoke(this, new BookLoadingChangedEventArgs(e.IsActive));
+            }
+        }
+
+        private void BookHub_IsLoadingChanged(object? sender, BookLoadingChangedEventArgs e)
+        {
+            AppDispatcher.BeginInvoke(() =>
+            {
+                _loadingMonitor.SetFlag(LoadingStateFlags.IsLoading, e.IsLoading);
+            });
         }
 
         private void BookHub_LoadRequesting(object? sender, BookPathEventArgs e)
@@ -262,6 +283,7 @@ namespace NeeView
             AppDispatcher.BeginInvoke(() =>
             {
                 SetLoading(e.Address);
+                _loadingMonitor.SetFlag(LoadingStateFlags.IsChanging);
                 PageFrameBoxChanging?.Invoke(this, new PageFrameBoxChangingEventArgs(null, e));
             });
         }
@@ -282,6 +304,7 @@ namespace NeeView
                     EmptyMessage = null;
                     await OpenAsync(_bookHub.GetCurrentBook(), token);
                     SetLoading(null);
+                    _loadingMonitor.ClearFlag(LoadingStateFlags.IsChanging);
                     EmptyMessage = e.EmptyMessage;
                     PageFrameBoxChanged?.Invoke(this, new PageFrameBoxChangedEventArgs(_box?.Box, e));
                     RaiseViewPageChanged();
@@ -294,12 +317,14 @@ namespace NeeView
 
         private void SetLoading(string? address)
         {
-            _isLoading = !string.IsNullOrEmpty(address);
-            RaisePropertyChanged(nameof(IsLoading));
-            Loading?.Invoke(this, new BookPathEventArgs(address));
+            if (_loadingPath != address)
+            {
+                _loadingPath = address;
+                Loading?.Invoke(this, new BookPathEventArgs(address));
+            }
         }
 
-        private async ValueTask OpenAsync(Book? book, CancellationToken token)
+        private async Task OpenAsync(Book? book, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -310,7 +335,7 @@ namespace NeeView
             {
                 StagePageFrameBoxContext();
                 ReleasePageFrameBoxContext();
-                RaisePropertyChanged(null);
+                OnPropertyChanged("");
                 PagesChanged?.Invoke(this, EventArgs.Empty);
                 SelectedRangeChanged?.Invoke(this, PageRangeChangedEventArgs.Empty);
 
@@ -327,7 +352,7 @@ namespace NeeView
             // NOTE: 表示開始時の最初のサイズ変更を回避する
             using var key = PageFrameProfile.ReferenceSizeLocker.Lock();
 
-            RaisePropertyChanged(nameof(ViewNext));
+            OnPropertyChanged(nameof(ViewNext));
 
             await WaitStableAsync(box.Box, token);
 
@@ -335,7 +360,7 @@ namespace NeeView
 
             box.BookMementoControl.TrySaveBookMemento();
 
-            RaisePropertyChanged(null);
+            OnPropertyChanged("");
 
             PagesChanged?.Invoke(this, EventArgs.Empty);
             SelectedRangeChanged?.Invoke(this, new PageRangeChangedEventArgs(box.SelectedRange, PageRange.Empty));
@@ -348,7 +373,7 @@ namespace NeeView
         /// <param name="box"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        private async ValueTask WaitStableAsync(PageFrameBox box, CancellationToken token)
+        private async Task WaitStableAsync(PageFrameBox box, CancellationToken token)
         {
             if (!IsLoading()) return;
 
@@ -371,7 +396,7 @@ namespace NeeView
         /// </summary>
         /// <param name="token"></param>
         /// <returns></returns>
-        private async ValueTask WaitForBookStableAsync(CancellationToken token)
+        private async Task WaitForBookStableAsync(CancellationToken token)
         {
             if (!IsLoading()) return;
 
@@ -395,7 +420,7 @@ namespace NeeView
         /// </summary>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async ValueTask WaitForViewPageStableAsync(CancellationToken token)
+        public async Task WaitForViewPageStableAsync(CancellationToken token)
         {
             await WaitForBookStableAsync(token);
 
@@ -513,13 +538,13 @@ namespace NeeView
 
         private void Box_PagesChanged(object? sender, EventArgs e)
         {
-            RaisePropertyChanged(nameof(Pages));
+            OnPropertyChanged(nameof(Pages));
             PagesChanged?.Invoke(this, e);
         }
 
         private void Box_SelectedRangeChanged(object? sender, PageRangeChangedEventArgs e)
         {
-            RaisePropertyChanged(nameof(SelectedRange));
+            OnPropertyChanged(nameof(SelectedRange));
             SelectedRangeChanged?.Invoke(this, e);
         }
 
@@ -625,6 +650,16 @@ namespace NeeView
             ValidBox()?.ScrollToPreset(horizontal, vertical, snap);
         }
 
+        public void ScrollToPreset(HorizontalAlignment horizontal, VerticalAlignment vertical, bool snap, double ms, IEasingFunction? easeX, IEasingFunction? easeY)
+        {
+            ValidBox()?.ScrollToPreset(horizontal, vertical, snap, TimeSpan.FromMilliseconds(ms), easeX, easeY);
+        }
+
+        public void CancelScroll()
+        {
+            ValidBox()?.CancelScroll();
+        }
+
         public void ResetTransform()
         {
             ValidBox()?.ResetTransform();
@@ -694,7 +729,7 @@ namespace NeeView
         {
             _boxNext?.Dispose();
             _boxNext = _box;
-            RaisePropertyChanged(nameof(ViewNext));
+            OnPropertyChanged(nameof(ViewNext));
         }
 
         private void ReleasePageFrameBoxContext()
@@ -703,11 +738,48 @@ namespace NeeView
             _boxView = _boxNext;
             _boxView?.Box.SetVisibility(Visibility.Visible);
             _boxNext = null;
-            RaisePropertyChanged(nameof(View));
-            RaisePropertyChanged(nameof(ViewNext));
+            OnPropertyChanged(nameof(View));
+            OnPropertyChanged(nameof(ViewNext));
         }
 
         #endregion PageFrameBoxContext
+
+
+        #region Development
+
+        public async Task ScrollThroughAllPages(CancellationToken token)
+        {
+            Debug.Assert(_box != null, "Box is null");
+
+            const int MaxTurn = 5;
+            var book = _box.Book;
+            var box = _box.Box;
+
+            for (int turn = 0; turn < MaxTurn; turn++)
+            {
+                box.MoveTo(new PagePosition(0, 0), LinkedListDirection.Next);
+                await WaitStableAsync(box, token);
+
+                var sw = Stopwatch.StartNew();
+                while (!box.SelectedPages.Contains(book.Pages.Last()))
+                {
+                    box.MoveToNextFrame(LinkedListDirection.Next);
+                    await WaitStableAsync(box, token);
+                }
+                sw.Stop();
+                Trace.WriteLine($"[Dev] ScrollThroughAllPages: #{turn}: {sw.ElapsedMilliseconds:#,#} ms");
+            }
+        }
+
+        #endregion
+
+        [Flags]
+        private enum LoadingStateFlags
+        {
+            None = 0,
+            IsLoading = 1 << 0,
+            IsChanging = 1 << 1,
+        }
     }
 
 }

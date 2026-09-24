@@ -1,15 +1,17 @@
-﻿using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Data;
 
 namespace NeeView
 {
-    public class PlaylistViewModel : BindableBase
+    public partial class PlaylistViewModel : ObservableObject
     {
         private readonly PlaylistHub _model;
 
@@ -20,9 +22,9 @@ namespace NeeView
 
             MoreMenuDescription = new PlaylistMoreMenuDescription(this);
 
-            _model.AddPropertyChanged(nameof(_model.PlaylistFiles), Model_PlaylistFilesChanged);
-            _model.AddPropertyChanged(nameof(_model.SelectedItem), Model_SelectedItemChanged);
-            _model.AddPropertyChanged(nameof(_model.FilterMessage), (s, e) => RaisePropertyChanged(nameof(FilterMessage)));
+            _model.SubscribePropertyChanged(nameof(_model.PlaylistFiles), Model_PlaylistFilesChanged);
+            _model.SubscribePropertyChanged(nameof(_model.SelectedItem), Model_SelectedItemChanged);
+            _model.SubscribePropertyChanged(nameof(_model.FilterMessage), (s, e) => OnPropertyChanged(nameof(FilterMessage)));
         }
 
 
@@ -55,14 +57,14 @@ namespace NeeView
 
         private void Model_PlaylistFilesChanged(object? sender, PropertyChangedEventArgs e)
         {
-            RaisePropertyChanged(nameof(PlaylistFiles));
+            OnPropertyChanged(nameof(PlaylistFiles));
         }
 
         private void Model_SelectedItemChanged(object? sender, PropertyChangedEventArgs e)
         {
-            RaisePropertyChanged(nameof(SelectedItem));
-            DeleteCommand.RaiseCanExecuteChanged();
-            RenameCommand.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(SelectedItem));
+            DeleteCommand.NotifyCanExecuteChanged();
+            RenameCommand.NotifyCanExecuteChanged();
         }
 
 
@@ -91,7 +93,7 @@ namespace NeeView
                 menu.Items.Add(CreateCheckMenuItem(TextResources.GetString("Menu.GroupBy"), new Binding(nameof(PlaylistConfig.IsGroupBy)) { Source = Config.Current.Playlist }));
                 menu.Items.Add(CreateCheckMenuItem(TextResources.GetString("Playlist.MoreMenu.CurrentBook"), new Binding(nameof(PlaylistConfig.IsCurrentBookFilterEnabled)) { Source = Config.Current.Playlist }));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(CreateCommandMenuItem(TextResources.GetString("Playlist.MoreMenu.New"), _vm.NewCommand));
+                menu.Items.Add(CreateCommandMenuItem(TextResources.GetString("Playlist.MoreMenu.New"), _vm.CreateNewCommand));
                 menu.Items.Add(CreateCommandMenuItem(TextResources.GetString("Playlist.MoreMenu.Open"), _vm.OpenCommand));
                 menu.Items.Add(CreateCommandMenuItem(TextResources.GetString("Playlist.MoreMenu.Delete"), _vm.DeleteCommand));
                 menu.Items.Add(CreateCommandMenuItem(TextResources.GetString("Playlist.MoreMenu.Rename"), _vm.RenameCommand));
@@ -106,7 +108,7 @@ namespace NeeView
 
             private MenuItem CreateListItemStyleMenuItem(string header, PanelListItemStyle style)
             {
-                return CreateListItemStyleMenuItem(header, _vm.SetListItemStyle, style, Config.Current.Playlist);
+                return CreateListItemStyleMenuItem(header, _vm.SetListItemStyleCommand, style, Config.Current.Playlist);
             }
         }
 
@@ -114,72 +116,43 @@ namespace NeeView
 
         #region Commands
 
-        private RelayCommand<PanelListItemStyle>? _setListItemStyle;
 
-        public RelayCommand<PanelListItemStyle> SetListItemStyle
-        {
-            get { return _setListItemStyle = _setListItemStyle ?? new RelayCommand<PanelListItemStyle>(SetListItemStyle_Executed); }
-        }
-
-        private void SetListItemStyle_Executed(PanelListItemStyle style)
+        [RelayCommand]
+        private void SetListItemStyle(PanelListItemStyle style)
         {
             Config.Current.Playlist.PanelListItemStyle = style;
         }
 
-
-        private RelayCommand? _NewCommand;
-        public RelayCommand NewCommand
-        {
-            get { return _NewCommand = _NewCommand ?? new RelayCommand(NewCommand_Execute); }
-        }
-
-        private void NewCommand_Execute()
+        [RelayCommand]
+        private void CreateNew()
         {
             _model.CreateNew();
-            ////RenameRequest?.Invoke(this, null);
         }
 
-
-        private RelayCommand? _OpenCommand;
-        public RelayCommand OpenCommand
-        {
-            get { return _OpenCommand = _OpenCommand ?? new RelayCommand(OpenCommand_Execute); }
-        }
-
-        private void OpenCommand_Execute()
+        [RelayCommand]
+        private void Open()
         {
             _model.Open();
         }
 
-        private RelayCommand? _DeleteCommand;
-        public RelayCommand DeleteCommand
-        {
-            get { return _DeleteCommand = _DeleteCommand ?? new RelayCommand(DeleteCommand_Execute, DeleteCommand_CanExecute); }
-        }
-
-        private bool DeleteCommand_CanExecute()
+        private bool CanDelete()
         {
             return _model.CanDelete();
         }
 
-        private async void DeleteCommand_Execute()
+        [RelayCommand(CanExecute = nameof(CanDelete))]
+        private async Task Delete()
         {
             await _model.DeleteAsync();
         }
 
-
-        private RelayCommand? _RenameCommand;
-        public RelayCommand RenameCommand
-        {
-            get { return _RenameCommand = _RenameCommand ?? new RelayCommand(RenameCommand_Execute, RenameCommand_CanExecute); }
-        }
-
-        private bool RenameCommand_CanExecute()
+        private bool CanRename()
         {
             return _model.CanRename();
         }
 
-        private void RenameCommand_Execute()
+        [RelayCommand(CanExecute = nameof(CanRename))]
+        private void Rename()
         {
             RenameRequest?.Invoke(this, EventArgs.Empty);
         }
@@ -189,39 +162,22 @@ namespace NeeView
             return _model.Rename(newName);
         }
 
-
-        private RelayCommand? _OpenAsBookCommand;
-        public RelayCommand OpenAsBookCommand
-        {
-            get { return _OpenAsBookCommand = _OpenAsBookCommand ?? new RelayCommand(OpenAsBookCommand_Execute); }
-        }
-
-        private void OpenAsBookCommand_Execute()
+        [RelayCommand]
+        private void OpenAsBook()
         {
             _model.OpenAsBook();
         }
 
-        private RelayCommand? _DeleteInvalidItemsCommand;
-        public RelayCommand DeleteInvalidItemsCommand
-        {
-            get { return _DeleteInvalidItemsCommand = _DeleteInvalidItemsCommand ?? new RelayCommand(DeleteInvalidItemsCommand_Execute); }
-        }
-
-        private async void DeleteInvalidItemsCommand_Execute()
+        [RelayCommand]
+        private async Task DeleteInvalidItems()
         {
             await _model.DeleteInvalidItemsAsync();
         }
 
-
-        private RelayCommand? _SortItemsCommand;
-        public RelayCommand SortItemsCommand
+        [RelayCommand]
+        private void SortItems()
         {
-            get { return _SortItemsCommand = _SortItemsCommand ?? new RelayCommand(SortItemsCommand_Execute); }
-        }
-
-        private void SortItemsCommand_Execute()
-        {
-            var dialog = new MessageDialog(TextResources.GetString("PlaylistSortDialog.Message"), TextResources.GetString("PlaylistSortDialog.Title"));
+            var dialog = new MessageDialog(TextResources.GetString("PlaylistSortDialog.Title"), TextResources.GetString("PlaylistSortDialog.Message"));
             dialog.Commands.AddRange(UICommands.OKCancel);
             var result = dialog.ShowDialog();
             if (!result.IsPossible)

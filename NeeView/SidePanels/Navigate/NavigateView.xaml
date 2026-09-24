@@ -4,8 +4,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:NeeView"
-             xmlns:nvp="clr-namespace:NeeView.Windows.Property"
-             xmlns:nvc="clr-namespace:NeeView.Windows.Controls"
+             xmlns:nwp="clr-namespace:NeeView.Windows.Property"
+             xmlns:nwc="clr-namespace:NeeView.Windows.Controls"
              xmlns:properties="clr-namespace:NeeView.Properties"
              mc:Ignorable="d"
              d:DesignHeight="800" d:DesignWidth="300" MinWidth="200"
@@ -16,12 +16,6 @@
     <UserControl.Resources>
 
         <ResourceDictionary>
-
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/NeeView/Windows/Property/PropertyValueTemplateDictionary.xaml" />
-                <ResourceDictionary Source="/SidePanels/PanelIconDictionary.xaml" />
-                <ResourceDictionary Source="/Styles/MoreButtonIcons.xaml" />
-            </ResourceDictionary.MergedDictionaries>
 
             <!--#region  image sources -->
 
@@ -71,15 +65,6 @@
                         <DrawingGroup.Transform>
                             <ScaleTransform ScaleX="-1" />
                         </DrawingGroup.Transform>
-                    </DrawingGroup>
-                </DrawingImage.Drawing>
-            </DrawingImage>
-
-            <DrawingImage x:Key="ic_clear_24px_b2">
-                <DrawingImage.Drawing>
-                    <DrawingGroup>
-                        <GeometryDrawing Brush="Transparent" Geometry="{StaticResource g_rect24x24}" />
-                        <GeometryDrawing Brush="{DynamicResource Control.Accent}" Pen="{x:Null}" Geometry="{StaticResource g_clear_24px}" />
                     </DrawingGroup>
                 </DrawingImage.Drawing>
             </DrawingImage>
@@ -186,30 +171,20 @@
             <local:BooleanReverseConverter x:Key="BooleanReverseConverter"/>
             <local:DoubleToGridLengthConverter x:Key="DoubleToGridLengthConverter" />
 
-            <DataTemplate DataType="{x:Type nvp:PropertyValue_Boolean}">
+            <DataTemplate DataType="{x:Type nwp:PropertyValue_Boolean}">
                 <CheckBox IsChecked="{Binding Value}" Content="{Binding Value}" />
             </DataTemplate>
 
 
             <Style TargetType="Button" BasedOn="{StaticResource IconButton}" />
 
-            <Style TargetType="nvc:EnterTriggerTextBox" BasedOn="{StaticResource NVEnterTriggerTextBox}">
+            <Style TargetType="nwc:EnterTriggerTextBox" BasedOn="{StaticResource NVEnterTriggerTextBox}">
                 <EventSetter Event="KeyDown" Handler="Control_KeyDown_IgnoreSingleKeyGesture" />
             </Style>
 
             <Style TargetType="Separator" BasedOn="{StaticResource NVSeparator}">
                 <Setter Property="Background" Value="{DynamicResource Panel.Separator}" />
                 <Setter Property="Margin" Value="0,5" />
-            </Style>
-
-            <Style x:Key="NavigateButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButton}">
-                <Setter Property="Width" Value="28" />
-                <Setter Property="MinHeight" Value="{DynamicResource FontIconSize}" />
-            </Style>
-
-            <Style x:Key="NavigateToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButton}">
-                <Setter Property="Width" Value="28" />
-                <Setter Property="MinHeight" Value="{DynamicResource FontIconSize}" />
             </Style>
 
             <Style x:Key="PushPinImage" TargetType="Image">
@@ -284,6 +259,26 @@
                         </Separator>
 
                         <StackPanel>
+                            <DockPanel Margin="0,5">
+                                <nwc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding SlideShow.IsPlaying}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{properties:TextBinding Word.SlideShow}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <StackPanel Margin="10,5,0,5" Visibility="{Binding SlideShow.IsPlaying, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel Margin="0,2">
+                                    <nwc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding SlideShowConfig.IsTimerVisible}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{properties:TextBinding SlideShowConfig.IsTimerVisible}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,2" KeyboardNavigation.TabNavigation="Local">
+                                    <nwc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding SlideShowInterval, StringFormat={}{0:F1}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
+                                            ValueDeltaChanged="SlideShowInterval_ValueDelta" TabIndex="2" />
+                                    <Slider Value="{Binding SlideShowInterval}" Minimum="0.1" Maximum="30.0" TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center" TabIndex="1" />
+                                </DockPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Separator />
+
+                        <StackPanel>
                             <DockPanel LastChildFill="False" Margin="0,5">
                                 <TextBlock Text="{properties:TextBinding Navigator.Stretch}" VerticalAlignment="Center" />
                             </DockPanel>
@@ -303,11 +298,11 @@
                             </DockPanel>
                             <StackPanel Margin="10,0,0,0">
                                 <DockPanel Margin="0,5">
-                                    <nvc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding IsBaseScaleEnabled}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    <nwc:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding IsBaseScaleEnabled}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                     <TextBlock Text="{properties:TextBinding Navigator.StretchScale}" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <DockPanel Margin="0,2" Visibility="{Binding IsBaseScaleEnabled, Converter={StaticResource BooleanToVisibilityConverter}}" KeyboardNavigation.TabNavigation="Local">
-                                    <nvc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding BaseScale, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
+                                    <nwc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding BaseScale, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
                                             ValueDeltaChanged="BaseScale_ValueDelta" TabIndex="2" />
                                     <Slider Value="{Binding SliderBaseScale}" Minimum="10.0" Maximum="190.0" VerticalAlignment="Center" TabIndex="1" />
                                 </DockPanel>
@@ -322,7 +317,7 @@
                             </DockPanel>
                             <StackPanel Margin="10,5,0,5">
                                 <DockPanel Margin="0,2" KeyboardNavigation.TabNavigation="Local">
-                                    <nvc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding Angle, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
+                                    <nwc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding Angle, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
                                             ValueDeltaChanged="Angle_ValueDelta" TabIndex="2" />
                                     <Slider Value="{Binding SliderAngle}" Minimum="-180.0" Maximum="180.0" TickFrequency="1.0" SmallChange="1.0" LargeChange="45.0" VerticalAlignment="Center" TabIndex="1" />
                                 </DockPanel>
@@ -335,7 +330,7 @@
                                             <Image Source="{StaticResource ic_rotate_right_90_24px_b}" />
                                         </Button>
                                         <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding RotateResetCommand}" ToolTip="{properties:TextBinding Navigator.RotateReset}">
-                                            <Image Source="{StaticResource ic_clear_24px_b2}" />
+                                            <Image Style="{StaticResource ClearIconImageStyle}" />
                                         </Button>
                                         <ToggleButton Style="{StaticResource NavigateToggleButtonStyle}" IsChecked="{Binding IsRotateStretchEnabled}"
                                                 ToolTip="{properties:TextBinding Navigator.RotateStretch}">
@@ -373,7 +368,7 @@
                             </DockPanel>
                             <StackPanel Margin="10,5,0,5">
                                 <DockPanel Margin="0,2" KeyboardNavigation.TabNavigation="Local">
-                                    <nvc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding Scale, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
+                                    <nwc:EnterTriggerTextBox DockPanel.Dock="Right" Text="{Binding Scale, StringFormat={}{0:F0}}" Width="70" VerticalAlignment="Center" Margin="5,0,0,0"
                                             ValueDeltaChanged="Scale_ValueDelta" TabIndex="2" />
                                     <Slider Value="{Binding ScaleLog}" Minimum="-5.0" Maximum="5.0" VerticalAlignment="Center" TabIndex="1" />
                                 </DockPanel>
@@ -386,7 +381,7 @@
                                             <Image Source="{StaticResource ic_add_circle_24px}" />
                                         </Button>
                                         <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding ScaleResetCommand}" ToolTip="{properties:TextBinding Navigator.ScaleReset}">
-                                            <Image Source="{StaticResource ic_clear_24px_b2}" />
+                                            <Image Style="{StaticResource ClearIconImageStyle}" />
                                         </Button>
                                         <Button Style="{StaticResource NavigateButtonStyle}" Command="{Binding StretchCommand}" ToolTip="{properties:TextBinding Navigator.Stretch}">
                                             <Image Source="{StaticResource ic_center_focus_strong_24px}" />

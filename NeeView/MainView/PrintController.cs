@@ -44,7 +44,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog($"{TextResources.GetString("Word.Cause")}: {ex.Message}", TextResources.GetString("PrintErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("PrintErrorDialog.Title"), $"{TextResources.GetString("Word.Cause")}: {ex.Message}").ShowDialog();
             }
         }
 
@@ -69,7 +69,7 @@ namespace NeeView
             BookHub.Current.IsEnabled = false;
 
             // スライドショー停止
-            SlideShow.Current.PauseSlideShow();
+            SlideShow.Current.Stop();
 
             try
             {
@@ -85,7 +85,7 @@ namespace NeeView
                     viewTransform: transform,
                     viewWidth: width,
                     viewHeight: height,
-                    viewEffect: ImageEffect.Current.Effect,
+                    effectLayers: Config.Current.ImageEffect.IsEnabled ? Config.Current.ImageEffect.Layers : [],
                     background: bg1,
                     backgroundFront: bg2
                 );
@@ -109,11 +109,8 @@ namespace NeeView
                     media.Player.IsEnabled = media.IsOldEnabled;
                 }
 
-                // 読み込み再会
+                // 読み込み再開
                 BookHub.Current.IsEnabled = true;
-
-                // スライドショー再開
-                SlideShow.Current.ResumeSlideShow();
             }
         }
     }

@@ -1,5 +1,6 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
+using NeeLaboratory.Text;
 using NeeView.Properties;
 using System;
 using System.Collections;
@@ -8,6 +9,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 
 // TODO: コマンド引数にコマンドパラメータを渡せないだろうか。（現状メニュー呼び出しであることを示すタグが指定されることが有る)
@@ -26,13 +28,16 @@ namespace NeeView
     /// <summary>
     /// コマンド設定テーブル
     /// </summary>
-    public partial class CommandTable : BindableBase, IReadOnlyDictionary<string, CommandElement>
+    public partial class CommandTable : ObservableObject, IReadOnlyDictionary<string, CommandElement>
     {
         static CommandTable() => Current = new CommandTable();
         public static CommandTable Current { get; }
 
 
         private Dictionary<string, CommandElement> _elements;
+        private Dictionary<string, string> _pairs;
+        private CommandCollection _baseCollection;
+        private DefaultCommandCollection _defaultCollection;
 
 
         private CommandTable()
@@ -50,9 +55,9 @@ namespace NeeView
         public event EventHandler<CommandChangedEventArgs>? Changed;
 
 
-        public CommandCollection DefaultMemento { get; private set; }
-
         public int ChangeCount { get; private set; }
+
+        public Dictionary<string, ObsoleteCommandItem> AlternativeCommands { get; private set; }
 
         public Dictionary<string, ObsoleteCommandItem> ObsoleteCommands { get; private set; }
 
@@ -94,7 +99,7 @@ namespace NeeView
         /// <summary>
         /// コマンドテーブル初期化
         /// </summary>
-        [MemberNotNull(nameof(_elements), nameof(DefaultMemento), nameof(ObsoleteCommands))]
+        [MemberNotNull(nameof(_elements), nameof(_pairs), nameof(_baseCollection), nameof(_defaultCollection), nameof(AlternativeCommands), nameof(ObsoleteCommands))]
         private void InitializeCommandTable()
         {
 #pragma warning disable CS0612 // 型またはメンバーが旧型式です
@@ -117,6 +122,7 @@ namespace NeeView
 
                 new ExportImageAsCommand(),
                 new ExportImageCommand(),
+                new ExportBookAsCommand(),
                 new PrintCommand(),
                 new DeleteFileCommand(),
 
@@ -172,25 +178,26 @@ namespace NeeView
                 new ToggleVisibleNavigatorCommand(),
                 new ToggleVisibleEffectInfoCommand(),
                 new ToggleVisibleFoldersTreeCommand(),
+                new ToggleVisibleContentsTreeCommand(),
                 new FocusFolderSearchBoxCommand(),
                 new FocusBookmarkSearchBoxCommand(),
                 new FocusPageListSearchBoxCommand(),
                 new FocusHistorySearchBoxCommand(),
                 new FocusBookmarkListCommand(),
                 new FocusMainViewCommand(),
-                new ToggleVisibleThumbnailListCommand(),
-                new ToggleHideThumbnailListCommand(),
+                new ToggleVisibleFilmStripCommand(),
+                new ToggleHideFilmStripCommand(),
                 new ToggleMainViewFloatingCommand(),
 
                 new ToggleFullScreenCommand(),
                 new SetFullScreenCommand(),
                 new CancelFullScreenCommand(),
+                new ToggleFullDesktopCommand(),
                 new ToggleWindowMinimizeCommand(),
                 new ToggleWindowMaximizeCommand(),
                 new ShowHiddenPanelsCommand(),
 
                 new ToggleSlideShowCommand(),
-                new ToggleHoverScrollCommand(),
 
                 new ViewScrollNTypeUpCommand(),
                 new ViewScrollNTypeDownCommand(),
@@ -251,6 +258,9 @@ namespace NeeView
                 new MoveToChildBookCommand(),
 
                 new ToggleMediaPlayCommand(),
+                new PrevMediaPositionCommand(),
+                new NextMediaPositionCommand(),
+
                 new ToggleBookOrderCommand(),
                 new SetBookOrderByFileNameACommand(),
                 new SetBookOrderByFileNameDCommand(),
@@ -304,6 +314,9 @@ namespace NeeView
                 new PrevPlaylistItemInBookCommand(),
                 new NextPlaylistItemInBookCommand(),
 
+                new SetEffectProfileCommand(),
+                new NextEffectProfileCommand(),
+                new PrevEffectProfileCommand(),
                 new ToggleCustomSizeCommand(),
                 new ToggleTrimCommand(),
                 new ToggleResizeFilterCommand(),
@@ -316,7 +329,8 @@ namespace NeeView
                 new LoupeScaleUpCommand(),
                 new LoupeScaleDownCommand(),
 
-                new AutoScrollOnCommand(),
+                new ToggleHoverScrollCommand(),
+                new ToggleAutoScrollCommand(),
 
                 // script
                 new CancelScriptCommand(),
@@ -382,10 +396,57 @@ namespace NeeView
             _elements["ViewBaseScaleDown"].SetShare(_elements["ViewBaseScaleUp"]);
             _elements["ViewRotateRight"].SetShare(_elements["ViewRotateLeft"]);
 
-            // TODO: pair...
+#if DEBUG
+            // PairPartner 整合性チェック
+            foreach (var element in _elements)
+            {
+                if (element.Value.PairPartner is not null)
+                {
+                    var pair0 = element.Value;
+                    var pair1 = _elements[pair0.PairPartner];
+                    Debug.Assert(pair0.Parameter is ReversibleCommandParameter);
+                    Debug.Assert(pair1.PairPartner == element.Key);
+                    Debug.Assert(pair1.Parameter?.GetType() == pair0.Parameter?.GetType());
+                }
+            }
+#endif
+
+            // PairPartner 情報収集
+            _pairs = new();
+            foreach (var element in _elements)
+            {
+                if (element.Value.PairPartner != null)
+                {
+                    if (!_pairs.ContainsKey(element.Value.PairPartner))
+                    {
+                        _pairs.Add(element.Key, element.Value.PairPartner);
+                    }
+                }
+            }
+
+            // コマンド毎のデフォルト設定の生成
+            foreach (var element in _elements.Values)
+            {
+                element.CreateDefaultMemento();
+            }
 
             // デフォルト設定として記憶
-            DefaultMemento = CreateCommandCollectionMemento(false);
+            var collection = new CommandCollection();
+            foreach (var element in _elements)
+            {
+                collection.Add(element.Key, element.Value.DefaultMemento);
+            }
+            _baseCollection = collection;
+            _defaultCollection = new DefaultCommandCollection(InputScheme.TypeA, PageReadOrder.RightToLeft, _baseCollection);
+
+            // 廃棄されたコマンドの情報。代替コマンドあり。
+            var alternativeCommands = new List<ObsoleteCommandItem>()
+            {
+                new ObsoleteCommandItem("AutoScrollOn", "ToggleAutoScroll", 46),
+                new ObsoleteCommandItem("ToggleVisibleThumbnailList", "ToggleVisibleFilmStrip", 46),
+                new ObsoleteCommandItem("ToggleHideThumbnailList", "ToggleHideFilmStrip", 46),
+            };
+            AlternativeCommands = alternativeCommands.ToDictionary(e => e.Obsolete);
 
             // 廃棄されたコマンドの情報
             var obsoleteCommands = new List<ObsoleteCommandItem>()
@@ -399,6 +460,27 @@ namespace NeeView
                 new ObsoleteCommandItem("NextPagemarkInBook", "NextPlaylistItemInBook", 39),
             };
             ObsoleteCommands = obsoleteCommands.ToDictionary(e => e.Obsolete);
+
+#if DEBUG
+            // check toggle commands
+            {
+                foreach (var element in _elements)
+                {
+                    if (HasToggleArgs(element.Value.GetType()))
+                    {
+                        //Debug.WriteLine($"Check {element.Key}");
+                        Debug.Assert(element.Value.Parameter is ToggleCommandParameter);
+                    }
+                }
+
+                static bool HasToggleArgs(Type type)
+                {
+                    var method = type.GetMethod(nameof(CommandElement.Execute), [typeof(object), typeof(CommandContext)]);
+                    var methodAttribute = method?.GetCustomAttribute(typeof(MethodArgumentAttribute)) as MethodArgumentAttribute;
+                    return methodAttribute?.Note == "ToggleCommand.Execute.Remarks";
+                }
+            }
+#endif
         }
 
         #endregion
@@ -427,6 +509,7 @@ namespace NeeView
 
         private void AddCommand(string name, CommandElement command)
         {
+            command.CheckDefaultMemento();
             _elements.Add(name, command);
         }
 
@@ -518,49 +601,122 @@ namespace NeeView
         }
 
         /// <summary>
+        /// コマンドセットをリセット
+        /// </summary>
+        /// <param name="inputScheme"></param>
+        /// <param name="pageReadOrder"></param>
+        public void ResetCommandCollection(InputScheme inputScheme, PageReadOrder pageReadOrder)
+        {
+            Config.Current.Command.PresetInputScheme = inputScheme;
+            Config.Current.Command.PresetPageReadOrder = pageReadOrder;
+
+            var defaultMemento = GetDefaultMemento();
+            RestoreCommandCollection(defaultMemento, true);
+        }
+
+        /// <summary>
+        /// デフォルトコマンドセットを取得
+        /// </summary>
+        private CommandCollection GetDefaultMemento()
+        {
+            var inputScheme = Config.Current.Command.PresetInputScheme;
+            var pageReadOrder = Config.Current.Command.PresetPageReadOrder;
+
+            // プロパティが異なる場合は再生成
+            if (_defaultCollection is null || _defaultCollection.InputScheme != inputScheme || _defaultCollection.PageReadOrder != pageReadOrder)
+            {
+                var memento = CreateDefaultMemento(inputScheme, pageReadOrder);
+                _defaultCollection = new DefaultCommandCollection(inputScheme, pageReadOrder, memento);
+                UpdateDefaultCommandElement(memento);
+            }
+
+            return _defaultCollection.CommandCollection;
+        }
+
+        /// <summary>
+        /// CommandElement が保持するでフォルド設定を更新
+        /// </summary>
+        /// <param name="defaultMemento"></param>
+        private void UpdateDefaultCommandElement(CommandCollection defaultMemento)
+        {
+            foreach (var item in defaultMemento)
+            {
+                GetElement(item.Key).SetDefaultMemento(item.Value);
+            }
+        }
+
+        /// <summary>
         /// 初期設定生成
         /// </summary>
-        /// <param name="type">入力スキーム</param>
+        /// <param name="inputScheme">入力スキーム</param>
+        /// <param name="pageReadOrder">ページを開く方向</param>
         /// <returns></returns>
-        public static CommandCollection CreateDefaultMemento(InputScheme type)
+        private CommandCollection CreateDefaultMemento(InputScheme inputScheme, PageReadOrder pageReadOrder)
         {
-            var memento = CommandTable.Current.DefaultMemento.Clone();
+            if (inputScheme == InputScheme.TypeA && pageReadOrder == PageReadOrder.RightToLeft)
+            {
+                return _baseCollection;
+            }
 
-            // Type.M
-            switch (type)
+            var memento = _baseCollection.Clone();
+
+            switch (inputScheme)
             {
                 case InputScheme.TypeA: // default
                     break;
 
                 case InputScheme.TypeB: // wheel page, right click context menu
-                    memento["NextScrollPage"].ShortCutKey = ShortcutKey.Empty;
-                    memento["PrevScrollPage"].ShortCutKey = ShortcutKey.Empty;
-                    memento["NextPage"].ShortCutKey = new ShortcutKey("Left,WheelDown");
-                    memento["PrevPage"].ShortCutKey = new ShortcutKey("Right,WheelUp");
-                    memento["OpenContextMenu"].ShortCutKey = new ShortcutKey("RightClick");
+                    memento["NextScrollPage"].ShortCutKey = "";
+                    memento["PrevScrollPage"].ShortCutKey = "";
+                    memento["NextPage"].ShortCutKey = "Left,WheelDown";
+                    memento["PrevPage"].ShortCutKey = "Right,WheelUp";
+                    memento["OpenContextMenu"].ShortCutKey = "RightClick";
                     break;
 
                 case InputScheme.TypeC: // click page
-                    memento["NextScrollPage"].ShortCutKey = ShortcutKey.Empty;
-                    memento["PrevScrollPage"].ShortCutKey = ShortcutKey.Empty;
-                    memento["NextPage"].ShortCutKey = new ShortcutKey("Left,LeftClick");
-                    memento["PrevPage"].ShortCutKey = new ShortcutKey("Right,RightClick");
-                    memento["ViewScrollUp"].ShortCutKey = new ShortcutKey("WheelUp");
-                    memento["ViewScrollDown"].ShortCutKey = new ShortcutKey("WheelDown");
+                    memento["NextScrollPage"].ShortCutKey = "";
+                    memento["PrevScrollPage"].ShortCutKey = "";
+                    memento["NextPage"].ShortCutKey = "Left,LeftClick";
+                    memento["PrevPage"].ShortCutKey = "Right,RightClick";
+                    memento["ViewScrollUp"].ShortCutKey = "WheelUp";
+                    memento["ViewScrollDown"].ShortCutKey = "WheelDown";
                     break;
             }
 
+            if (pageReadOrder != PageReadOrder.RightToLeft)
+            {
+                // ページ移動コマンドのキー操作入れ替え
+                foreach (var pair in _pairs)
+                {
+                    var shortCutKey = memento[pair.Key].ShortCutKey;
+                    memento[pair.Key].ShortCutKey = ReplaceSwapWheelGesture(memento[pair.Value].ShortCutKey);
+                    memento[pair.Value].ShortCutKey = ReplaceSwapWheelGesture(shortCutKey);
+
+                    var mouseGesture = memento[pair.Key].MouseGesture;
+                    memento[pair.Key].MouseGesture = memento[pair.Value].MouseGesture;
+                    memento[pair.Value].MouseGesture = mouseGesture;
+                }
+            }
+
             return memento;
+
+            static string? ReplaceSwapWheelGesture(string? s)
+            {
+                return s?.ReplaceSwap("WheelUp", "WheelDown", "****");
+            }
         }
 
+        /// <summary>
+        /// コマンド実行
+        /// </summary>
         public bool TryExecute(object sender, string commandName, object[]? args, CommandOption option)
         {
             if (_elements.TryGetValue(commandName, out CommandElement? command))
             {
                 var arguments = new CommandArgs(args, option);
-                if (command.CanExecute(sender, arguments))
+                if (command.CanExecute(sender, arguments, false))
                 {
-                    command.Execute(sender, arguments);
+                    command.Execute(sender, arguments, false);
                 }
             }
 
@@ -712,20 +868,20 @@ namespace NeeView
 
         public CommandCollection CreateCommandCollectionMemento(bool trim)
         {
+            // デフォルト値の更新
+            _ = GetDefaultMemento();
+
             var collection = new CommandCollection();
             foreach (var item in _elements)
             {
-                var memento = item.Value.CreateMemento();
+                var memento = item.Value.CreateMemento(trim);
 
-                if (trim && DefaultMemento != null && !item.Value.IsCloneCommand())
+                // トリミングが有効な場合、クローンコマンド以外でデフォルト設定のコマンドを除外
+                if (trim)
                 {
-                    // デフォルトと同じものは除外
-                    if (DefaultMemento.TryGetValue(item.Key, out var defaultMemento))
+                    if (!item.Value.IsCloneCommand() && memento.IsDefault())
                     {
-                        if (memento.MemberwiseEquals(defaultMemento))
-                        {
-                            continue;
-                        }
+                        continue;
                     }
                 }
 
@@ -736,12 +892,13 @@ namespace NeeView
 
         public void RestoreCommandCollection(CommandCollection? collection, bool cleanup)
         {
-            if (collection == null) return;
+            collection ??= new();
 
             ScriptManager.Current.UpdateScriptCommands(isForce: false, isReplace: false);
 
             // collection は差分の可能性がるので、不足分をデフォルトから補完する
-            var reconstruct = collection.UnionBy(DefaultMemento, e => e.Key);
+            var defaultMemento = GetDefaultMemento();
+            var reconstruct = collection.UnionBy(defaultMemento, e => e.Key);
 
             foreach (var pair in reconstruct)
             {
@@ -785,28 +942,44 @@ namespace NeeView
             Changed?.Invoke(this, new CommandChangedEventArgs(false));
         }
 
-        public void RestoreCommandCollection(InputScheme inputScheme)
-        {
-            RestoreCommandCollection(CreateDefaultMemento(inputScheme), true);
-        }
 
-        #endregion
+        #endregion Memento CommmandCollection
     }
 
 
     /// <summary>
     /// 保存用コマンドコレクション
     /// </summary>
-    public class CommandCollection : Dictionary<string, CommandElement.Memento>
+    public class CommandCollection : Dictionary<string, CommandElementMemento>
     {
         public CommandCollection Clone()
         {
             var clone = new CommandCollection();
             foreach (var item in this)
             {
-                clone.Add(item.Key, (CommandElement.Memento)item.Value.Clone());
+                clone.Add(item.Key, (CommandElementMemento)item.Value.Clone());
             }
             return clone;
         }
+    }
+
+    /// <summary>
+    /// 属性つきコマンドコレクション
+    /// </summary>
+    /// <remarks>
+    /// 既定のコマンドコレクションに使われます
+    /// </remarks>
+    public class DefaultCommandCollection  
+    {
+        public DefaultCommandCollection(InputScheme inputScheme, PageReadOrder pageReadOrder, CommandCollection commandCollection)
+        {
+            InputScheme = inputScheme;
+            PageReadOrder = pageReadOrder;
+            CommandCollection = commandCollection;
+        }
+
+        public InputScheme InputScheme { get;  }
+        public PageReadOrder PageReadOrder { get;  }
+        public CommandCollection CommandCollection { get;  }
     }
 }

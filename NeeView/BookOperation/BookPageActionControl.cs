@@ -6,10 +6,12 @@ using NeeView.PageFrames;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 
 namespace NeeView
 {
@@ -80,7 +82,7 @@ namespace NeeView
         /// </summary>
         /// <param name="pages"></param>
         /// <returns></returns>
-        public async ValueTask RemovePagesAsync(List<Page> pages)
+        public async Task RemovePagesAsync(List<Page> pages)
         {
             await RemovePagesCoreAsync(pages);
 
@@ -101,7 +103,7 @@ namespace NeeView
         }
 
         // 現在表示しているページのファイルを削除する
-        public async ValueTask DeleteFileAsync()
+        public async Task DeleteFileAsync()
         {
             var page = _book?.CurrentPage;
             if (page is null) return;
@@ -117,7 +119,7 @@ namespace NeeView
         }
 
         // 指定ページのファイルを削除する
-        public async ValueTask DeleteFileAsync(List<Page> pages)
+        public async Task DeleteFileAsync(List<Page> pages)
         {
             var entryType = ArchiveEntryUtility.GetDeleteEntryType(pages.Select(e => e.ArchiveEntry));
             if (entryType.IsVarious()) return;
@@ -147,12 +149,12 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog($"{TextResources.GetString("Word.Cause")}: {ex.Message}", TextResources.GetString("FileDeleteErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("FileDeleteErrorDialog.Title"), $"{TextResources.GetString("Word.Cause")}: {ex.Message}").ShowDialog();
                 ReloadBook();
             }
         }
 
-        private async ValueTask RemovePagesCoreAsync(List<Page> pages)
+        private async Task RemovePagesCoreAsync(List<Page> pages)
         {
             if (pages.Count == 0) return;
 
@@ -223,7 +225,7 @@ namespace NeeView
             _ = CopyToFolderAsync(parameter, multiPagePolicy, CancellationToken.None);
         }
 
-        public async ValueTask CopyToFolderAsync(DestinationFolder parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
+        public async Task CopyToFolderAsync(DestinationFolder parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
         {
             var entries = CollectPages(_book, multiPagePolicy).Select(e => e.ArchiveEntry).ToList();
             await parameter.TryCopyAsync(entries, token);
@@ -244,7 +246,7 @@ namespace NeeView
             _ = MoveToFolderAsync(parameter, multiPagePolicy, CancellationToken.None);
         }
 
-        public async ValueTask MoveToFolderAsync(DestinationFolder parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
+        public async Task MoveToFolderAsync(DestinationFolder parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
         {
             var pages = CollectPages(_book, multiPagePolicy).Where(e => e.ArchiveEntry.IsFileSystem);
             var paths = pages.Select(e => e.GetFilePlace()).WhereNotNull().Distinct().ToList();
@@ -263,7 +265,7 @@ namespace NeeView
         }
 
         // 外部アプリで開く
-        public async ValueTask OpenApplicationAsync(IExternalApp parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
+        public async Task OpenApplicationAsync(IExternalApp parameter, MultiPagePolicy multiPagePolicy, CancellationToken token)
         {
             var pages = CollectPages(_book, multiPagePolicy);
             var external = new ExternalAppUtility();
@@ -310,7 +312,7 @@ namespace NeeView
         }
 
         // クリップボードに切り取り
-        public async ValueTask CutToClipboardAsync(CopyFileCommandParameter parameter, CancellationToken token)
+        public async Task CutToClipboardAsync(CopyFileCommandParameter parameter, CancellationToken token)
         {
             var pages = CollectPages(_book, parameter.MultiPagePolicy);
             await ClipboardUtility.TryCutAsync(pages, token);
@@ -346,7 +348,7 @@ namespace NeeView
         }
 
         // クリップボードにコピー
-        public async ValueTask CopyToClipboardAsync(CopyFileCommandParameter parameter, CancellationToken token)
+        public async Task CopyToClipboardAsync(CopyFileCommandParameter parameter, CancellationToken token)
         {
             var pages = CollectPages(_book, parameter.MultiPagePolicy);
             await ClipboardUtility.TryCopyAsync(pages, MainViewManager.Current.GetWindowContainingMainView(), token);
@@ -378,43 +380,61 @@ namespace NeeView
 
         // ファイルに保存する (ダイアログ)
         // TODO: OutOfMemory対策
-        // TODO: ダイアログにリソースを直接渡すようにする
-        public void ExportDialog(ExportImageAsCommandParameter parameter)
+        public async void ExportDialog()
         {
             if (CanExport())
             {
+                SlideShow.Current.Stop();
+
                 try
                 {
-                    var exportImageProceduralDialog = new ExportImageProceduralDialog();
-                    exportImageProceduralDialog.Owner = MainViewComponent.Current.GetWindow();
-                    exportImageProceduralDialog.Show(parameter);
+                    var parameter = Config.Current.Book.ExportImageParameter;
+                    var source = ExportImageSourceFactory.Create();
+
+                    var vm = new ExportImageDialogViewModel(parameter, source);
+                    var dialog = new ExportImageDialog(vm);
+                    dialog.Owner = MainViewComponent.Current.GetWindow();
+                    dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                    var result = dialog.ShowDialog();
+                    if (result != true)
+                    {
+                        return;
+                    }
+
+                    Debug.Assert(parameter.ExportFolder == Path.GetDirectoryName(dialog.FileName));
+                    var filename = Path.GetFileName(dialog.FileName);
+                    await ExportImageProcedure.Run(parameter, filename, true, CancellationToken.None);
+                }
+                catch (OperationCanceledException)
+                {
                 }
                 catch (Exception e)
                 {
-                    new MessageDialog($"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {e.Message}", TextResources.GetString("ImageExportErrorDialog.Title")).ShowDialog();
-                    return;
+                    new MessageDialog(TextResources.GetString("ImageExportErrorDialog.Title"), $"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {e.Message}").ShowDialog();
                 }
             }
         }
 
         // ファイルに保存する
-        public void Export(ExportImageCommandParameter parameter)
+        public async void Export(ExportImageCommandParameter parameter)
         {
             if (CanExport())
             {
                 try
                 {
-                    ExportImageProcedure.Execute(parameter);
+                    await ExportImageProcedure.Run(parameter, null, parameter.IsShowToast, CancellationToken.None);
+                }
+                catch (OperationCanceledException)
+                {
                 }
                 catch (Exception e)
                 {
-                    new MessageDialog($"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {e.Message}", TextResources.GetString("ImageExportErrorDialog.Title")).ShowDialog();
-                    return;
+                    new MessageDialog(TextResources.GetString("ImageExportErrorDialog.Title"), $"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {e.Message}").ShowDialog();
                 }
             }
         }
 
-#endregion ページ出力
+        #endregion ページ出力
 
     }
 }

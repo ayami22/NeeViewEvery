@@ -1,8 +1,10 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 
 namespace NeeView
 {
-    public class ArchiveConfig : BindableBase
+    [Equatable(IgnoreInheritedMembers = true)]
+    public partial class ArchiveConfig : ObservableObject
     {
         public ZipArchiveConfig Zip { get; set; } = new ZipArchiveConfig();
 

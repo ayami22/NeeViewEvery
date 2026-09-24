@@ -55,10 +55,10 @@ namespace NeeView.Susie.Client
             // 開発中は直接プロジェクトを参照する
             if (Environment.IsDevPackage)
             {
-                subProcessFileName = Path.GetFullPath(Path.Combine(Environment.AssemblyFolder, @"..\..\..\..\..\NeeView.Susie.Server\bin\x86", Environment.ConfigType, @"net10.0\NeeView.Susie.Server.exe"));
+                subProcessFileName = Path.GetFullPath(Path.Combine(Environment.AssemblyFolder, @"..\..\..\..\..\..\NeeView.Susie.Server\bin\x86", Environment.ConfigType, @"net10.0\NeeView.Susie.Server.exe"));
             }
 
-            if (!File.Exists(subProcessFileName))
+            if (!FileIO.FileExists(subProcessFileName))
             {
                 throw new FileNotFoundException($"File not found: {subProcessFileName}");
             }
@@ -86,7 +86,7 @@ namespace NeeView.Susie.Client
             _client = null;
         }
 
-        public async ValueTask<List<Chunk>> CallAsync(List<Chunk> args, CancellationToken token)
+        public async Task<List<Chunk>> CallAsync(List<Chunk> args, CancellationToken token)
         {
             if (!IsConnected)
             {

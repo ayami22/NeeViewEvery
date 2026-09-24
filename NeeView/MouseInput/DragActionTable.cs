@@ -1,4 +1,5 @@
-﻿using NeeView.Windows.Property;
+﻿using NeeLaboratory.ComponentModel;
+using NeeView.Windows.Property;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -25,10 +26,8 @@ namespace NeeView
                 new AngleSliderDragAction(),
                 new ScaleDragAction(),
                 new ScaleSliderDragAction(),
-                new ScaleSliderCenteredDragAction(),
                 new BaseScaleDragAction(),
                 new BaseScaleSliderDragAction(),
-                new BaseScaleSliderCenteredDragAction(),
                 new FlipHorizontalDragAction(),
                 new FlipVerticalDragAction(),
                 new MoveDragAction(),
@@ -37,16 +36,24 @@ namespace NeeView
                 new WindowMoveDragAction(),
 
                 new GestureDragAction(GestureDragActionName),
-
-                //new LoupeDragAction(),
-                //new HoverDragAction(),
             };
 
             _elements = list.ToDictionary(e => e.Name);
 
-            _defaultMemento = CreateDragActionCollection(false);
+            foreach (var element in _elements.Values)
+            {
+                element.CreateDefaultMemento();
+            }
 
-            Config.Current.Mouse.AddPropertyChanged(nameof(MouseConfig.IsGestureEnabled),
+            var collection = new DragActionCollection();
+            foreach (var pair in _elements)
+            {
+                var memento = pair.Value.DefaultMemento ?? throw new InvalidOperationException();
+                collection.Add(pair.Key.ToString(), memento);
+            }
+            _defaultMemento = collection;
+
+            Config.Current.Mouse.SubscribePropertyChanged(nameof(MouseConfig.IsGestureEnabled),
                 (s, e) => UpdateGestureDragAction());
 
             UpdateGestureDragAction();
@@ -125,17 +132,13 @@ namespace NeeView
 
             foreach (var pair in _elements)
             {
-                var memento = pair.Value.CreateMemento();
+                var memento = pair.Value.CreateMemento(trim);
 
-                if (trim && _defaultMemento != null)
+                if (trim)
                 {
-                    // デフォルトと同じものは除外
-                    if (_defaultMemento.TryGetValue(pair.Key, out var defaultMemento))
+                    if (memento.IsDefault())
                     {
-                        if (memento.MemberwiseEquals(defaultMemento))
-                        {
-                            continue;
-                        }
+                        continue;
                     }
                 }
 

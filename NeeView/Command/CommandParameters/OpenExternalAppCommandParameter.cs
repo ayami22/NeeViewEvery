@@ -1,20 +1,25 @@
-﻿using NeeView.Windows.Property;
+﻿using Generator.Equals;
+using NeeView.Windows.Property;
 using System.ComponentModel;
+using System.Windows.Controls;
 
 namespace NeeView
 {
-    public class OpenExternalAppCommandParameter : CommandParameter, INotifyPropertyChanged, IExternalApp
+    [Equatable(Explicit = true)]
+    public partial class OpenExternalAppCommandParameter : CommandParameter, INotifyPropertyChanged, IExternalApp
     {
         // コマンドパラメータで使用されるキーワード
-        public const string KeyFile = "$File";
-        public const string KeyUri = "$Uri";
-        public const string DefaultParameter = "\"" + KeyFile + "\"";
+        public const string FileKeyLegacy = "$File";
+        public const string UriKeyLegacy = "$Uri";
+        public const string FileKey = "{File}";
+        public const string UriKey = "{Uri}";
+        public const string DefaultParameter = "\"" + FileKey + "\"";
 
-        private ArchivePolicy _archivePolicy = ArchivePolicy.SendExtractFile;
-        private string? _command;
-        private string _parameter = DefaultParameter;
-        private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
-        private string? _workingDirectory;
+        [DefaultEquality] private ArchivePolicy _archivePolicy = ArchivePolicy.SendExtractFile;
+        [DefaultEquality] private string? _command;
+        [DefaultEquality] private string _parameter = DefaultParameter;
+        [DefaultEquality] private MultiPagePolicy _multiPagePolicy = MultiPagePolicy.Once;
+        [DefaultEquality] private string? _workingDirectory;
 
 
         // コマンド
@@ -26,8 +31,8 @@ namespace NeeView
         }
 
         // コマンドパラメータ
-        // $File = 渡されるファイルパス
-        [PropertyMember]
+        // {File} = 渡されるファイルパス
+        [PropertyMember(Orientation = Orientation.Vertical)]
         public string Parameter
         {
             get { return _parameter; }

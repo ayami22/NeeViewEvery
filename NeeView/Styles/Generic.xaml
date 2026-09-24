@@ -2,6 +2,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:NeeView"
+    xmlns:nw="clr-namespace:NeeView.Windows"
     xmlns:nwc="clr-namespace:NeeView.Windows.Controls"
     xmlns:nwd="clr-namespace:NeeView.Windows.Data"
     xmlns:properties="clr-namespace:NeeView.Properties">
@@ -10,12 +11,12 @@
 
     <local:NullableToInverseVisibilityConverter x:Key="NullableToInverseVisibilityConverter"/>
 
-    <Style TargetType="{x:Type local:ThumbnailListImage}">
+    <Style TargetType="{x:Type local:FilmStripImage}">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="Background" Value="{DynamicResource Thumbnail.Foreground}"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="{x:Type local:ThumbnailListImage}">
+                <ControlTemplate TargetType="{x:Type local:FilmStripImage}">
                     <Grid x:Name="PART_Root">
                         <Ellipse x:Name="PART_Ellipse" Fill="{TemplateBinding Background}" Width="8" Height="8" VerticalAlignment="Center" HorizontalAlignment="Center"
                                  Visibility="{TemplateBinding Property=Source, Converter={StaticResource NullableToInverseVisibilityConverter}}">
@@ -55,8 +56,7 @@
                         <Rectangle HorizontalAlignment="Center" VerticalAlignment="Bottom" RenderOptions.BitmapScalingMode="HighQuality" UseLayoutRounding="True"
                                 Width="{TemplateBinding Width}"
                                 Height="{TemplateBinding Height}"
-                                ToolTipService.Placement="Left"
-                                ToolTipService.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource ContentProfileToolTopEnableConverter}}">
+                                local:HoverPreview.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource ContentProfileToolTopEnableConverter}}">
                             <Rectangle.Fill>
                                 <ImageBrush ImageSource="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource, Converter={StaticResource ImageSourceToThumbnailConverter}}"
                                     Stretch="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToContentStretchConverter}}"
@@ -64,9 +64,9 @@
                                     AlignmentY="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToContentAlignmentYConverter}}">
                                 </ImageBrush>
                             </Rectangle.Fill>
-                            <Rectangle.ToolTip>
+                            <local:HoverPreview.Content>
                                 <Image Source="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource}" />
-                            </Rectangle.ToolTip>
+                            </local:HoverPreview.Content>
                         </Rectangle>
                     </Grid>
                 </ControlTemplate>
@@ -92,7 +92,7 @@
                         <Rectangle HorizontalAlignment="Center" VerticalAlignment="Bottom" RenderOptions.BitmapScalingMode="HighQuality" UseLayoutRounding="True"
                                 Width="{TemplateBinding Width}"
                                 Height="{TemplateBinding Height}"
-                                ToolTipService.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource BannerProfileToolTopEnableConverter}}">
+                                local:HoverPreview.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource BannerProfileToolTopEnableConverter}}">
                             <Rectangle.Fill>
                                 <ImageBrush ImageSource="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource, Converter={StaticResource ImageSourceToThumbnailConverter}}"
                                     Stretch="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToBannerStretchConverter}}"
@@ -100,9 +100,9 @@
                                     AlignmentY="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToBannerAlignmentYConverter}}">
                                 </ImageBrush>
                             </Rectangle.Fill>
-                            <Rectangle.ToolTip>
+                            <local:HoverPreview.Content>
                                 <Image Source="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource}" />
-                            </Rectangle.ToolTip>
+                            </local:HoverPreview.Content>
                         </Rectangle>
                     </Grid>
                 </ControlTemplate>
@@ -127,7 +127,7 @@
                         <Rectangle HorizontalAlignment="Center" VerticalAlignment="Bottom" RenderOptions.BitmapScalingMode="HighQuality" UseLayoutRounding="True"
                                 Width="{TemplateBinding Width}"
                                 Height="{TemplateBinding Height}"
-                                ToolTipService.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource ThumbnailProfileToolTopEnableConverter}}">
+                                local:HoverPreview.IsEnabled="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsUniqueImage, Converter={StaticResource ThumbnailProfileToolTopEnableConverter}}">
                             <Rectangle.Fill>
                                 <ImageBrush x:Name="PART_ImageBrush" ImageSource="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource, Converter={StaticResource ImageSourceToThumbnailConverter}}"
                                         Stretch="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToThumbnailStretchConverter}}"
@@ -135,9 +135,9 @@
                                         AlignmentY="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.IsNormalImage, Converter={StaticResource BooleanToThumbnailAlignmentYConverter}}">
                                 </ImageBrush>
                             </Rectangle.Fill>
-                            <Rectangle.ToolTip>
+                            <local:HoverPreview.Content>
                                 <Image Source="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Thumbnail.ImageSource}" />
-                            </Rectangle.ToolTip>
+                            </local:HoverPreview.Content>
                         </Rectangle>
                     </Grid>
                 </ControlTemplate>
@@ -152,6 +152,7 @@
     <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
     <local:FolderItemIconOverlayToVisibilityConverter x:Key="FolderItemIconOverlayToVisibilityConverter"/>
     <local:FolderItemIconOverlayToImageSourceConverter x:Key="FolderItemIconOverlayToImageSourceConverter"/>
+    <local:FolderItemToFolderListIconVisibilityConverter x:Key="FolderItemToFolderListIconVisibilityConverter"/>
 
     <Style TargetType="{x:Type local:FolderListIcon}">
         <Setter Property="Focusable" Value="False"/>
@@ -163,26 +164,36 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type local:FolderListIcon}">
-                    <DockPanel Height="20" LastChildFill="False">
-                        <Grid DockPanel.Dock="Right" Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsUnlinked, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <DockPanel Height="20" LastChildFill="False" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem, Converter={StaticResource FolderItemToFolderListIconVisibilityConverter}}">
+                        <Border x:Name="PART_Unlink" DockPanel.Dock="Right" Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsUnlinked, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Image Source="{TemplateBinding UnlinkedIcon}" Width="16" Height="16" Margin="0,0,0,0"/>
-                        </Grid>
-                        <Grid x:Name="PART_Folder" DockPanel.Dock="Right">
-                            <Grid x:Name="PART_Spacer" Width="18" Height="18" Margin="2,0,0,0" Visibility="{TemplateBinding IsKeepArea, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <Grid Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsDirectory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        </Border>
+                        <Grid x:Name="PART_Folder">
+                            <Border Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsDirectory, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Image Source="{TemplateBinding FolderIcon}" Width="18" Height="18"/>
-                            </Grid>
-                            <Grid Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsLink, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            </Border>
+                            <Border Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsLink, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Image Source="{TemplateBinding LinkIcon}" Width="10" Height="10" Margin="0,2,4,2"/>
-                            </Grid>
-                            <Grid Width="18" Height="18" Margin="2,0,0,2" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsPlaylist, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            </Border>
+                            <Border Width="18" Height="18" Margin="2,0,0,2" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IsPlaylist, Converter={StaticResource BooleanToVisibilityConverter}}">
                                 <Image Source="{TemplateBinding PlaylistIcon}" Width="16" Height="16" Margin="0,0,0,0"/>
-                            </Grid>
-                        </Grid>
-                        <Grid Width="18" Height="18" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IconOverlay, Converter={StaticResource FolderItemIconOverlayToVisibilityConverter}}" >
-                            <Image VerticalAlignment="Center" HorizontalAlignment="Center" Width="14" Height="14" Source="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IconOverlay, Converter={StaticResource FolderItemIconOverlayToImageSourceConverter}}"/>
+                            </Border>
                         </Grid>
                     </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type local:FolderMarkIcon}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Height" Value="20"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type local:FolderMarkIcon}">
+                    <Border x:Name="PART_Mark" Width="18" Height="20" Margin="2,0,0,0" Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IconOverlay, Converter={StaticResource FolderItemIconOverlayToVisibilityConverter}}" >
+                        <Image VerticalAlignment="Center" HorizontalAlignment="Center" Width="14" Height="14" Source="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=FolderItem.IconOverlay, Converter={StaticResource FolderItemIconOverlayToImageSourceConverter}}"/>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -745,5 +756,121 @@
     </Style>
 
     <!--#endregion VisiblePasswordBox-->
+
+    <!--#region PanelGrid-->
+
+    <local:DoubleToGridLengthConverter x:Key="DoubleToGridLengthConverter"/>
+
+    <Style TargetType="{x:Type local:PanelGrid}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type local:PanelGrid}">
+                    <Grid x:Name="PART_RootGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding SubContentWidth, RelativeSource={RelativeSource Mode=TemplatedParent}, Converter={StaticResource DoubleToGridLengthConverter}, Mode=TwoWay}"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="{Binding SubContentHeight, RelativeSource={RelativeSource Mode=TemplatedParent}, Converter={StaticResource DoubleToGridLengthConverter}, Mode=TwoWay}"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <ContentControl x:Name="PART_SubContent" Content="{TemplateBinding SubContent}" Focusable="False"
+                                Visibility="{TemplateBinding IsFolderTreeVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ContentControl.Style>
+                                <Style TargetType="{x:Type ContentControl}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FolderTreeLayout, RelativeSource={RelativeSource Mode=TemplatedParent}}" Value="Top">
+                                            <Setter Property="Grid.Column" Value="1"/>
+                                            <Setter Property="Grid.Row" Value="0"/>
+                                            <Setter Property="Margin" Value="2,2,0,8"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding FolderTreeLayout, RelativeSource={RelativeSource Mode=TemplatedParent}}" Value="Left">
+                                            <Setter Property="Grid.Column" Value="0"/>
+                                            <Setter Property="Grid.Row" Value="1"/>
+                                            <Setter Property="Margin" Value="2,2,8,2"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
+
+                        <GridSplitter x:Name="PARG_GridSplitter" UseLayoutRounding="True" SnapsToDevicePixels="True" Background="{DynamicResource Panel.Splitter}"
+                              MinWidth="6" MinHeight="6" FocusVisualStyle="{StaticResource NVFocusVisual}"
+                              Visibility="{TemplateBinding IsFolderTreeVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <GridSplitter.Style>
+                                <Style TargetType="GridSplitter">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding FolderTreeLayout, RelativeSource={RelativeSource Mode=TemplatedParent}}" Value="Top">
+                                            <Setter Property="Grid.Column" Value="1"/>
+                                            <Setter Property="Grid.Row" Value="0"/>
+                                            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                                            <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding FolderTreeLayout, RelativeSource={RelativeSource Mode=TemplatedParent}}" Value="Left">
+                                            <Setter Property="Grid.Column" Value="0"/>
+                                            <Setter Property="Grid.Row" Value="1"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter Property="VerticalAlignment" Value="Stretch"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </GridSplitter.Style>
+                        </GridSplitter>
+
+                        <ContentControl x:Name="PART_MainContent" Content="{TemplateBinding MainContent}" Grid.Column="1" Grid.Row="1" Focusable="False" Margin="2,0,0,0"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--#endregion PanelGrid-->
+
+    <!--#region Tag -->
+
+    <local:TagBackgroundConverter x:Key="TagBackgroundConverter" />
+    <local:BackgroundBrushToForegroundBrushConverter x:Key="BackgroundBrushToForegroundBrushConverter" />
+
+    <DataTemplate x:Key="TagTemplate">
+        <Border x:Name="RootBorder" CornerRadius="8" Margin="2,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+            <Border.Resources>
+                <nw:BindingProxy x:Key="TagBackgroundProxy" Data="{DynamicResource Tag.Background}" />
+            </Border.Resources>
+            <Border.Background>
+                <MultiBinding Converter="{StaticResource TagBackgroundConverter}">
+                    <Binding Path="Background"/>
+                    <Binding Source="{StaticResource TagBackgroundProxy}" Path="Data"/>
+                    <Binding RelativeSource="{RelativeSource AncestorType=local:TagItemsControl}" Path="ItemOpacity"/>
+                </MultiBinding>
+            </Border.Background>
+            <TextBlock Text="{Binding Name}" Padding="8,1" Foreground="{Binding ElementName=RootBorder, Path=Background, Converter={StaticResource BackgroundBrushToForegroundBrushConverter}}">
+                <TextBlock.LayoutTransform>
+                    <ScaleTransform ScaleX="0.8" ScaleY="0.8" />
+                </TextBlock.LayoutTransform>
+            </TextBlock>
+        </Border>
+    </DataTemplate>
+
+    <!--#endregion Tag-->
+
+    <!--#region ModalPopup -->
+
+    <Style x:Key="ModalDialogBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Window.Background}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Window.Foreground}"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Window.Border}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Window.Dialog.BorderThickness}"/>
+        <Setter Property="Margin" Value="20"/>
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect BlurRadius="15" Direction="270" RenderingBias="Quality" ShadowDepth="3" Opacity="0.3"/>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--#endregion ModalPopup -->
 
 </ResourceDictionary>

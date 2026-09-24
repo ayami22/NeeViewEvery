@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.PageFrames;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -9,7 +10,7 @@ namespace NeeView
     /// <summary>
     /// ウィンドウタイトル
     /// </summary>
-    public class WindowTitle : BindableBase
+    public class WindowTitle : ObservableObject
     {
         static WindowTitle() => Current = new WindowTitle();
         public static WindowTitle Current { get; }
@@ -19,26 +20,23 @@ namespace NeeView
         private string _title = "";
 
         private readonly BookHub _bookHub;
-        //private readonly MainViewComponent _mainViewComponent;
         private readonly PageFrameBoxPresenter _presenter;
-        private readonly TitleStringService _titleStringService;
         private readonly TitleString _titleString;
 
 
         public WindowTitle()
         {
             _bookHub = BookHub.Current;
-            //_mainViewComponent = MainViewComponent.Current;
             _presenter = MainViewComponent.Current.PageFrameBoxPresenter;
-            _titleStringService = TitleStringService.Default;
 
-            _titleString = new TitleString(_titleStringService);
-            _titleString.AddPropertyChanged(nameof(TitleString.Title), TitleString_TitleChanged);
+            _titleString = new TitleString();
+            _titleString.SubscribePropertyChanged(nameof(TitleString.Title), TitleString_TitleChanged);
 
             _defaultWindowTitle = $"{Environment.ApplicationName} {Environment.DisplayVersion}";
 
             _presenter.ViewContentChanged += (s, e) =>
             {
+                if (AppState.Current.IsProcessingBook) return;
                 if (e.Action < ViewContentChangedAction.ContentLoading) return;
                 UpdateFormat();
             };
@@ -67,7 +65,7 @@ namespace NeeView
         public string Title
         {
             get { return _title; }
-            private set { _title = value; RaisePropertyChanged(); }
+            private set { _title = value; OnPropertyChanged(); }
         }
 
 

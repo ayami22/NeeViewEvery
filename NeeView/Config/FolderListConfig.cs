@@ -1,13 +1,15 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class FolderListConfig : BindableBase, IHasPanelListItemStyle
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class FolderListConfig : ObservableObject, IHasPanelListItemStyle, IFolderTreeLayoutConfig
     {
-        private FolderTreeLayout _folderTreeLayout = FolderTreeLayout.Left;
-        private bool _isFolderTreeVisible = false;
-        private PanelListItemStyle _panelListItemStyle = PanelListItemStyle.Content;
+        [DefaultEquality] private FolderTreeLayout _folderTreeLayout = FolderTreeLayout.Left;
+        [DefaultEquality] private bool _isFolderTreeVisible = false;
+        [DefaultEquality] private PanelListItemStyle _panelListItemStyle = PanelListItemStyle.Content;
 
         /// <summary>
         /// リスト項目のスタイル
@@ -16,7 +18,7 @@ namespace NeeView
         public PanelListItemStyle PanelListItemStyle
         {
             get { return _panelListItemStyle; }
-            set { if (_panelListItemStyle != value) { _panelListItemStyle = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _panelListItemStyle, value); }
         }
 
         /// <summary>
@@ -46,13 +48,15 @@ namespace NeeView
         /// フォルダーツリーエリアの幅
         /// </summary>
         [PropertyMapIgnore]
-        public double FolderTreeAreaWidth { get; set; } = 128.0;
+        [DefaultEquality]
+        public double FolderTreeAreaWidth { get; set { field = AppMath.Round(value); } } = 128.0;
 
         /// <summary>
         /// フォルダーツリーエリアの高さ
         /// </summary>
         [PropertyMapIgnore]
-        public double FolderTreeAreaHeight { get; set; } = 72.0;
+        [DefaultEquality]
+        public double FolderTreeAreaHeight { get; set { field = AppMath.Round(value); } } = 72.0;
 
         #endregion
     }

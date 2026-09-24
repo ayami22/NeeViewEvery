@@ -12,14 +12,15 @@ namespace NeeView
             this.IsShowMessage = false;
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(MenuBarConfig.IsHideMenu)) { Source = Config.Current.MenuBar };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return Config.Current.MenuBar.IsHideMenu ? TextResources.GetString("ToggleHideMenuCommand.Off") : TextResources.GetString("ToggleHideMenuCommand.On");
+            var state = CommandElementTools.GetState(e, Config.Current.MenuBar.IsHideMenu);
+            return GetStateExecuteMessage(state);
         }
 
         public override void Execute(object? sender, CommandContext e)

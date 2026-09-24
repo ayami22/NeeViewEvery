@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
 using System;
 using System.Collections;
@@ -27,7 +27,7 @@ namespace NeeView
     /// <summary>
     /// FolderItemコレクション
     /// </summary>
-    public abstract partial class FolderCollection : BindableBase, IDisposable, IEnumerable<FolderItem>
+    public abstract partial class FolderCollection : ObservableObject, IDisposable, IEnumerable<FolderItem>
     {
         private static readonly ObservableCollection<FolderItem> _itemsEmpty = new();
         private ObservableCollection<FolderItem> _items = _itemsEmpty;
@@ -67,6 +67,11 @@ namespace NeeView
         }
 
         /// <summary>
+        /// 親項目を作る
+        /// </summary>
+        public bool AllowParentDirectory { get; set; }
+
+        /// <summary>
         /// 検索可能？
         /// </summary>
         public virtual bool IsSearchEnabled => false;
@@ -87,7 +92,7 @@ namespace NeeView
         public ObservableCollection<FolderItem> Items
         {
             get { return _items; }
-            protected set
+            private set
             {
                 if (_items != value)
                 {
@@ -100,11 +105,10 @@ namespace NeeView
                     {
                         _items.CollectionChanged += Items_CollectionChanged;
                     }
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
-
 
         /// <summary>
         /// Collection count
@@ -114,7 +118,7 @@ namespace NeeView
         /// <summary>
         /// Valid collection count
         /// </summary>
-        public int ValidCount => IsEmpty() ? 0 : Items.Count;
+        public int ValidCount => GetValidCount();
 
         /// <summary>
         /// フォルダーの場所(クエリ)
@@ -152,13 +156,13 @@ namespace NeeView
         {
             NVDebug.AssertSTA();
 
-            RaisePropertyChanged(nameof(ValidCount));
+            OnPropertyChanged(nameof(ValidCount));
         }
 
 
-        public virtual async ValueTask InitializeItemsAsync(CancellationToken token)
+        public virtual Task InitializeItemsAsync(CancellationToken token)
         {
-            await Task.CompletedTask;
+            return Task.CompletedTask;
         }
 
         public bool IsEmpty()
@@ -166,6 +170,50 @@ namespace NeeView
             return Items == null
                 || Items.Count == 0
                 || Items.Count == 1 && Items[0].IsEmpty();
+        }
+
+        private int GetValidCount()
+        {
+            if (IsEmpty())
+            {
+                return 0;
+            }
+
+            if (Items.Count >= 1 && Items[0].IsParent())
+            {
+                return Items.Count - 1;
+            }
+            else
+            {
+                return Items.Count;
+            }
+        }
+
+        /// <summary>
+        /// 項目リスト設定
+        /// </summary>
+        /// <param name="items"></param>
+        public void SetItems(IEnumerable<FolderItem> items)
+        {
+            this.Items = ValidateItems(items);
+        }
+
+        /// <summary>
+        /// 親項目や空項目を追加する
+        /// </summary>
+        private ObservableCollection<FolderItem> ValidateItems(IEnumerable<FolderItem> items)
+        {
+            List<FolderItem> preItems = new();
+            if (AllowParentDirectory && Place.Scheme != QueryScheme.Root)
+            {
+                preItems.Add(_folderItemFactory.CreateFolderItemParent(Place));
+            }
+            if (preItems.Count == 0 && !items.Any())
+            {
+                preItems.Add(_folderItemFactory.CreateFolderItemEmpty());
+            }
+
+            return new ObservableCollection<FolderItem>(preItems.Concat(items));
         }
 
         /// <summary>
@@ -273,14 +321,16 @@ namespace NeeView
         {
             token.ThrowIfCancellationRequested();
 
-            IOrderedEnumerable<FolderItem> orderSource = Config.Current.Bookshelf.FolderSortOrder switch
+            var orderSource = source.OrderBy(e => e.Type.ConstOrder());
+
+            orderSource = Config.Current.Bookshelf.FolderSortOrder switch
             {
                 FolderSortOrder.First
-                    => source.OrderBy(e => e.Type),
+                    => orderSource.ThenBy(e => e.Type),
                 FolderSortOrder.Last
-                    => source.OrderByDescending(e => e.Type),
+                    => orderSource.ThenByDescending(e => e.Type),
                 _
-                    => source.OrderBy(e => 0),
+                    => orderSource
             };
 
             var order = folderOrder switch
@@ -500,11 +550,15 @@ namespace NeeView
                 else if (FolderOrder.IsEntryCategory() || Config.Current.Bookshelf.IsInsertItem)
                 {
                     // 別にリストを作ってソートを実行し、それで挿入位置を決める
-                    var list = Sort(this.Items.Concat(new List<FolderItem>() { item }), CancellationToken.None);
+                    var list = Sort(this.Items.Where(e => !e.IsParent()).Concat(new List<FolderItem>() { item }), CancellationToken.None);
                     var index = list.IndexOf(item);
 
                     if (index >= 0)
                     {
+                        if (this.Items.FirstOrDefault()?.IsParent() == true)
+                        {
+                            index++;
+                        }
                         this.Items.Insert(index, item);
                     }
                     else

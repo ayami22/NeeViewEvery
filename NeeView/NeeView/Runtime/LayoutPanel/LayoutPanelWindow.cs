@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using NeeView.Windows;
 using System;
@@ -9,9 +10,10 @@ using System.Windows.Controls;
 
 namespace NeeView.Runtime.LayoutPanel
 {
-    public class LayoutPanelWindow : Window, IDpiScaleProvider
+    public partial class LayoutPanelWindow : Window, IDpiScaleProvider
     {
         private readonly DpiScaleProvider _dpiProvider;
+        private readonly DisposableCollection _disposables = new();
 
 
         public LayoutPanelWindow()
@@ -19,7 +21,8 @@ namespace NeeView.Runtime.LayoutPanel
             _dpiProvider = new DpiScaleProvider();
             this.DpiChanged += (s, e) => _dpiProvider.SetDipScale(e.NewDpi);
 
-            OpenDockCommand = new RelayCommand(OpenDockCommand_Execute);
+            _disposables.Add(AppState.Current.SubscribePropertyChanged(nameof(AppState.IsHideWindow),
+                (s, e) => AppStateTools.FlushWindowState(this)));
         }
 
 
@@ -43,10 +46,6 @@ namespace NeeView.Runtime.LayoutPanel
             DependencyProperty.Register("LayoutPanel", typeof(LayoutPanel), typeof(LayoutPanelWindow), new PropertyMetadata(null));
 
 
-        public RelayCommand OpenDockCommand { get; }
-
-
-
         protected override void OnSourceInitialized(EventArgs e)
         {
             WindowPlacementTools.RestoreWindowPlacement(this, LayoutPanel?.WindowPlacement ?? WindowPlacement.None);
@@ -61,10 +60,13 @@ namespace NeeView.Runtime.LayoutPanel
 
         protected override void OnClosed(EventArgs e)
         {
+            _disposables.Dispose();
+
             if (LayoutPanel != null)
             {
                 this.LayoutPanelWindowManager?.Closed(LayoutPanel);
             }
+
             base.OnClosed(e);
         }
 
@@ -104,7 +106,8 @@ namespace NeeView.Runtime.LayoutPanel
             return LayoutPanelWindowManager?.Resources[key] ?? TextResources.GetLiteral(key);
         }
 
-        private void OpenDockCommand_Execute()
+        [RelayCommand]
+        private void OpenDock()
         {
             if (LayoutPanel != null)
             {

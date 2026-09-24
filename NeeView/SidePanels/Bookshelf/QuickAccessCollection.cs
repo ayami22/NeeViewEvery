@@ -6,7 +6,9 @@ using NeeView.Collections.Generic;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace NeeView
@@ -58,7 +60,7 @@ namespace NeeView
             }
 
             var name = pathTokens.First();
-            var child = node.FirstOrDefault(e => e.Value.Name == name);
+            var child = node.WithLock(e => e.Children.FirstOrDefault(e => e.Value.Name == name));
             if (child != null)
             {
                 return FindNode(child, pathTokens.Skip(1));
@@ -77,7 +79,7 @@ namespace NeeView
         {
             if (parent.Value is not QuickAccessFolder) return null;
 
-            var ignoreNames = parent.Where(e => e.Value is QuickAccessEntry).Select(e => e.Value.Name).WhereNotNull();
+            var ignoreNames = parent.WithLock(e => e.Children.Where(e => e.Value is QuickAccessEntry).Select(e => e.Value.Name).WhereNotNull().ToList());
             var validName = GetValidateFolderName(ignoreNames, name, TextResources.GetString("Word.NewFolder"));
             var node = new TreeListNode<QuickAccessEntry>(new QuickAccessFolder() { Name = validName });
 
@@ -147,32 +149,58 @@ namespace NeeView
 
 
         #region Memento
-        [Memento]
-        public class Memento
-        {
-            public List<QuickAccessTreeNode>? Items { get; set; }
-        }
 
-        public Memento CreateMemento()
+        public QuickAccessCollectionMemento CreateMemento()
         {
-            var memento = new Memento();
+            var memento = new QuickAccessCollectionMemento();
             memento.Items = QuickAccessTreeNodeConverter.ConvertFrom(Root).Children;
             return memento;
         }
 
-        public void Restore(Memento? memento)
+        public void Restore(QuickAccessCollectionMemento? memento)
         {
             if (memento == null) return;
-            if (memento.Items is null) return;
 
-            var items = memento.Items.Select(e => QuickAccessTreeNodeConverter.ConvertToTreeListNode(e)).WhereNotNull().ToList();
-            Root.Reset(items);
+            var items = memento.Items?.Select(e => QuickAccessTreeNodeConverter.ConvertToTreeListNode(e)).WhereNotNull().ToList();
+            Root.Reset(items ?? []);
         }
 
         #endregion
 
     }
 
+
+    public class QuickAccessCollectionMemento
+    {
+        public static string FormatName { get; } = Environment.SolutionName + ".QuickAccess";
+        public static FormatVersion FormatVersion { get; } = new FormatVersion(FormatName);
+
+
+        public FormatVersion Format { get; set; } = FormatVersion;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<QuickAccessTreeNode>? Items { get; set; }
+
+
+        public void Save(string path, string? backupFileName)
+        {
+            var json = JsonSerializer.SerializeToUtf8Bytes(this, UserSettingTools.GetSerializeOptions());
+            FileIO.WriteAllBytesDurable(path, json, backupFileName);
+        }
+
+        public static QuickAccessCollectionMemento Load(string path)
+        {
+            using var stream = FileIO.OpenReadShared(path);
+            return Load(stream);
+        }
+
+        public static QuickAccessCollectionMemento Load(Stream stream)
+        {
+            var memento = JsonSerializer.Deserialize<QuickAccessCollectionMemento>(stream, UserSettingTools.GetDeserializeOptions());
+            if (memento is null) throw new FormatException();
+            return memento.Validate();
+        }
+    }
 
 
     public class QuickAccessTreeNode

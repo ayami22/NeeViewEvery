@@ -2,6 +2,7 @@
 using NeeLaboratory.Generators;
 using NeeLaboratory.Threading;
 using NeeLaboratory.Threading.Jobs;
+using NeeView;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -40,7 +41,7 @@ namespace NeeLaboratory.IO.Nodes
         public FileTree(string path, EnumerationOptions enumerationOptions) : base(path)
         {
             if (string.Compare(path, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) != 0) throw new ArgumentException($"Not an absolute path: {path}");
-            if (!Directory.Exists(path)) throw new DirectoryNotFoundException($"Directory not found: {path}");
+            if (!FileIO.DirectoryExists(path)) throw new DirectoryNotFoundException($"Directory not found: {path}");
 
             _path = path;
 
@@ -80,7 +81,7 @@ namespace NeeLaboratory.IO.Nodes
         /// </summary>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async ValueTask<IDisposable> LockAsync(CancellationToken token)
+        public async Task<IDisposable> LockAsync(CancellationToken token)
         {
             return await _asyncLock.LockAsync(token);
         }
@@ -90,7 +91,7 @@ namespace NeeLaboratory.IO.Nodes
         /// </summary>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async ValueTask InitializeAsync(CancellationToken token)
+        public async Task InitializeAsync(CancellationToken token)
         {
             if (_disposedValue) return;
 
@@ -140,8 +141,6 @@ namespace NeeLaboratory.IO.Nodes
                             throw new AggregateException(ignoreExceptions);
                         }
                     }
-
-                    await Task.CompletedTask;
                 });
             }
         }
@@ -159,7 +158,7 @@ namespace NeeLaboratory.IO.Nodes
         {
             Debug.Assert(_enumerationOptions.RecurseSubdirectories == false);
             if (directoryInfo is null) throw new ArgumentNullException(nameof(directoryInfo));
-            if (!directoryInfo.Exists) throw new DirectoryNotFoundException($"Directory not found: {nameof(directoryInfo)}");
+            if (!FileIO.Exists(directoryInfo)) throw new DirectoryNotFoundException($"Directory not found: {nameof(directoryInfo)}");
 
             // 既に子が定義されているなら処理しない
             if (parent.Children is not null)
@@ -188,7 +187,7 @@ namespace NeeLaboratory.IO.Nodes
         {
             Debug.Assert(_enumerationOptions.RecurseSubdirectories == false);
             if (directoryInfo is null) throw new ArgumentNullException(nameof(directoryInfo));
-            if (!directoryInfo.Exists) throw new DirectoryNotFoundException($"Directory not found: {nameof(directoryInfo)}");
+            if (!FileIO.Exists(directoryInfo)) throw new DirectoryNotFoundException($"Directory not found: {nameof(directoryInfo)}");
 
             // 既に子が定義されているなら処理しない
             if (parent.Children is not null)
@@ -235,7 +234,7 @@ namespace NeeLaboratory.IO.Nodes
         /// <param name="e"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async ValueTask FileSystemActionAsync(FileSystemAction action, FileSystemEventArgs e, CancellationToken token)
+        public async Task FileSystemActionAsync(FileSystemAction action, FileSystemEventArgs e, CancellationToken token)
         {
             using (await _asyncLock.LockAsync(token))
             {
@@ -356,7 +355,7 @@ namespace NeeLaboratory.IO.Nodes
 
         protected FileSystemInfo CreateFileInfo(string path)
         {
-            var attr = File.GetAttributes(path);
+            var attr = FileIO.GetAttributes(path);
             var file = (FileSystemInfo)(attr.HasFlag(FileAttributes.Directory) ? new DirectoryInfo(path) : new System.IO.FileInfo(path));
             return file;
         }
@@ -437,7 +436,7 @@ namespace NeeLaboratory.IO.Nodes
                 _eventArgs = eventArgs;
             }
 
-            protected override async ValueTask ExecuteAsync(CancellationToken token)
+            protected override async Task ExecuteAsync(CancellationToken token)
             {
                 await _tree.FileSystemActionAsync(_action, _eventArgs, token);
             }

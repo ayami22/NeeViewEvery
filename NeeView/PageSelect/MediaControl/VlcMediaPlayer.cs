@@ -7,11 +7,10 @@
 // プレイヤー単位のオーディオOFFをミュートで管理する
 #define VLC_AUDIOENABLE_MUTE
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Generators;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -23,8 +22,7 @@ using Vlc.DotNet.Wpf;
 
 namespace NeeView
 {
-    [NotifyPropertyChanged]
-    public partial class VlcMediaPlayer : IOpenableMediaPlayer, IDisposable
+    public partial class VlcMediaPlayer : ObservableObject, IOpenableMediaPlayer, IDisposable
     {
         private readonly VlcVideoSourceProvider _source;
         private readonly Vlc.DotNet.Core.VlcMediaPlayer _player;
@@ -45,6 +43,7 @@ namespace NeeView
         private Uri? _uri;
         private AudioInfo? _audioInfo;
         private Locker.Key? _activeLockerKey;
+        private float _oldPosition;
 
         /// <summary>
         /// 再生位置要求
@@ -64,7 +63,7 @@ namespace NeeView
         public VlcMediaPlayer()
         {
             var libDirectory = new DirectoryInfo(Config.Current.Archive.Media.LibVlcPath);
-            if (!libDirectory.Exists) throw new DirectoryNotFoundException($"The directory containing libvlc.dll does not exist: {libDirectory.FullName}");
+            if (!FileIO.Exists(libDirectory)) throw new DirectoryNotFoundException($"The directory containing libvlc.dll does not exist: {libDirectory.FullName}");
             _source = new VlcVideoSourceProvider(Application.Current.Dispatcher);
 
             // dll version check
@@ -118,16 +117,13 @@ namespace NeeView
         }
 
 
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
-
 #pragma warning disable CS0067
         public event EventHandler? MediaOpened;
 #pragma warning restore CS0067
         public event EventHandler? MediaEnded;
         public event EventHandler? MediaPlayed;
         public event EventHandler<ExceptionEventArgs>? MediaFailed;
+        public event EventHandler? MediaEndOfStreamReached;
 
 
         public VlcVideoSourceProvider SourceProvider => _source;
@@ -263,6 +259,7 @@ namespace NeeView
                     Task.Run(() =>
                     {
                         if (_disposedValue) return;
+                        _oldPosition = newPosition;
                         _player.Position = newPosition;
                         if (_player.State == MediaStates.Ended)
                         {
@@ -312,7 +309,7 @@ namespace NeeView
                     Task.Run(() =>
                     {
                         _player.Rate = newRate;
-                        RaisePropertyChanged();
+                        OnPropertyChanged();
                     });
                 }
             }
@@ -349,6 +346,9 @@ namespace NeeView
 
         public int PositionChangeInterval => 200;
         public int ScrubbingInterval => 0;
+
+        public int EndOfStreamCount { get; private set; }
+        public bool IsEndOfStreamCountEnabled => IsRepeatCountEnabled();
 
         public bool IsDisposed => _disposedValue;
 
@@ -463,6 +463,7 @@ namespace NeeView
 
                 if (0.0 <= _requestPosition)
                 {
+                    _oldPosition = _requestPosition;
                     _player.Position = _requestPosition;
                 }
             });
@@ -472,7 +473,9 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(Position));
+            OnEndOfStream();
+
+            OnPropertyChanged(nameof(Position));
             AppDispatcher.BeginInvoke(() => MediaEnded?.Invoke(this, e));
         }
 
@@ -492,20 +495,68 @@ namespace NeeView
                 //Trace($"RequestPosition.Reset");
                 _requestPosition = float.NegativeInfinity;
             }
+
+            CheckRepeat(e.NewPosition);
+        }
+
+        // リピート値有効判定
+        // Position でリピートを判定しているため、再生時間がないものやあまりに短いものは判別できない可能性があるため、無効化する
+        public bool IsRepeatCountEnabled()
+        {
+            // 再生時間がないものは判別不能
+            if (!Duration.HasTimeSpan)
+            {
+                return false;
+            }
+
+            // あまりに短いものは判別できない可能性があるので除外
+            var minimumDuration = TimeSpan.FromSeconds(2.0);
+            if (Duration.TimeSpan < minimumDuration)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        // リピート判定
+        // repeat モードでは EOF イベントが発生しないため、Position で判定する
+        // Positin は粗い間隔でしか更新されないため注意が必要
+        private void CheckRepeat(float position)
+        {
+            if (_disposedValue) return;
+
+            const float margin = 0.5f;
+
+            var oldPosition = _oldPosition;
+            _oldPosition = position;
+
+            var delta = position - oldPosition;
+
+            if (delta < 0.0f && oldPosition > 1.0f - margin && position < margin)
+            {
+                OnEndOfStream();
+            }
+        }
+
+        private void OnEndOfStream()
+        {
+            EndOfStreamCount++;
+            AppDispatcher.BeginInvoke(() => MediaEndOfStreamReached?.Invoke(this, EventArgs.Empty));
         }
 
         private void Player_AudioVolume(object? sender, VlcMediaPlayerAudioVolumeEventArgs e)
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(Volume));
         }
 
         private void Player_SeekableChanged(object? sender, VlcMediaPlayerSeekableChangedEventArgs e)
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(ScrubbingEnabled));
+            OnPropertyChanged(nameof(ScrubbingEnabled));
         }
 
 

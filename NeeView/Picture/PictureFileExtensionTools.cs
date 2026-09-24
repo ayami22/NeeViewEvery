@@ -38,8 +38,12 @@ namespace NeeView
             {
                 try
                 {
-                    var wicMap =  WicDecoders.ListUp();
-                    foreach(var pair in map)
+                    var sw = Stopwatch.StartNew();
+                    var wicMap = WicDecoders.ListUp();
+                    sw.Stop();
+                    Debug.WriteLine($"CreateSystemExtensions({useWic}): {sw.ElapsedMilliseconds}ms");
+
+                    foreach (var pair in map)
                     {
                         if (!wicMap.ContainsKey(pair.Key))
                         {
@@ -69,7 +73,7 @@ namespace NeeView
                 { "TIFF Decoder", ".tiff,.tif" },
                 { "WMPhoto Decoder", ".wdp,.jxr" },
                 { "DDS Decoder", ".dds" },
-                
+
                 { "libwebp", ".webp" }
             };
             return dictionary;

@@ -190,12 +190,12 @@ namespace NeeView
                     _neeviewProfile = GetEnvironmentValue("NEEVIEW_PROFILE").Trim();
                     if (!string.IsNullOrEmpty(_neeviewProfile))
                     {
-                        if (!Path.IsPathRooted(_neeviewProfile))
+                        if (!Path.IsPathFullyQualified(_neeviewProfile))
                         {
                             // Error: 環境変数 NEEVIEW_PROFILE は絶対パスではありません
                             throw new IOException("NEEVIEW_PROFILE: Not an absolute path");
                         }
-                        if (!Directory.Exists(_neeviewProfile))
+                        if (!FileIO.DirectoryExists(_neeviewProfile))
                         {
                             // Error: 環境変数 NEEVIEW_PROFILE が示すディレクトリが存在しません: (path)
                             throw new DirectoryNotFoundException($"NEEVIEW_PROFILE: Directory not found: {_neeviewProfile}");
@@ -463,11 +463,30 @@ namespace NeeView
                 if (_logFile == null)
                 {
                     var logFile = AppSettings.Current.LogFile;
+
+#if DEBUG
+                    if (string.IsNullOrEmpty(logFile))
+                    {
+                        logFile = $"Log-{ProductVersion}.txt";
+                    }
+#endif
+
+                    if (!string.IsNullOrEmpty(logFile))
+                    {
+                        var processIndex = MultiBootService.GetProcessIndex();
+                        if (processIndex > 0)
+                        {
+                            var ext = Path.GetExtension(logFile);
+                            var nameWithoutExt = Path.GetFileNameWithoutExtension(logFile);
+                            logFile = $"{nameWithoutExt}-{processIndex}{ext}";
+                        }
+                    }
+
                     if (string.IsNullOrEmpty(logFile))
                     {
                         _logFile = "";
                     }
-                    else if (Path.IsPathRooted(logFile))
+                    else if (Path.IsPathFullyQualified(logFile))
                     {
                         _logFile = logFile;
                     }
@@ -479,7 +498,6 @@ namespace NeeView
                 return _logFile;
             }
         }
-
 
         /// <summary>
         /// 環境変数取得
@@ -594,7 +612,7 @@ namespace NeeView
         /// </summary>
         private static void CreateFolder(string path)
         {
-            if (!Directory.Exists(path))
+            if (!FileIO.DirectoryExists(path))
             {
                 Directory.CreateDirectory(path);
             }
@@ -636,7 +654,7 @@ namespace NeeView
         // 全ユーザデータ削除
         public static void RemoveApplicationData(Window? owner)
         {
-            var dialog = new MessageDialog(TextResources.GetString("DeleteApplicationDataDialog.Message"), TextResources.GetString("DeleteApplicationDataDialog.Title"));
+            var dialog = new MessageDialog(TextResources.GetString("DeleteApplicationDataDialog.Title"), TextResources.GetString("DeleteApplicationDataDialog.Message"));
             dialog.Commands.Add(UICommands.Delete);
             dialog.Commands.Add(UICommands.Cancel);
             var result = dialog.ShowDialog(owner);
@@ -650,12 +668,12 @@ namespace NeeView
                 {
                     RemoveApplicationDataCore();
                     ClearRegistry();
-                    new MessageDialog(TextResources.GetString("DeleteApplicationDataCompleteDialog.Message"), TextResources.GetString("DeleteApplicationDataCompleteDialog.Title")).ShowDialog(owner);
+                    new MessageDialog(TextResources.GetString("DeleteApplicationDataCompleteDialog.Title"), TextResources.GetString("DeleteApplicationDataCompleteDialog.Message")).ShowDialog(owner);
                     LocalApplicationDataRemoved?.Invoke(null, EventArgs.Empty);
                 }
                 catch (Exception ex)
                 {
-                    new MessageDialog(ex.Message, TextResources.GetString("DeleteApplicationDataErrorDialog.Title")).ShowDialog(owner);
+                    new MessageDialog(TextResources.GetString("DeleteApplicationDataErrorDialog.Title"), ex.Message).ShowDialog(owner);
                 }
             }
         }
@@ -708,11 +726,11 @@ namespace NeeView
                 string newPath = GetLocalAppDataPath();
 
                 // if already exist new path, exit.
-                if (Directory.Exists(newPath)) return;
+                if (FileIO.DirectoryExists(newPath)) return;
 
                 // if old path not exist, exit
                 var directory = new DirectoryInfo(oldPath);
-                if (!directory.Exists) return;
+                if (!FileIO.Exists(directory)) return;
 
                 // move ... OK?
                 directory.MoveTo(newPath);

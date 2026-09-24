@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
@@ -8,13 +9,14 @@ using System.Threading.Tasks;
 
 namespace NeeView
 {
-    public class ExternalApp : BindableBase, ICloneable, IExternalApp
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ExternalApp : ObservableObject, ICloneable, IExternalApp
     {
-        private string? _name;
-        private string? _command;
-        private string _parameter = OpenExternalAppCommandParameter.DefaultParameter;
-        private ArchivePolicy _archivePolicy = ArchivePolicy.SendExtractFile;
-        private string? _workingDirectory;
+        [DefaultEquality] private string? _name;
+        [DefaultEquality] private string? _command;
+        [DefaultEquality] private string _parameter = OpenExternalAppCommandParameter.DefaultParameter;
+        [DefaultEquality] private ArchivePolicy _archivePolicy = ArchivePolicy.SendExtractFile;
+        [DefaultEquality] private string? _workingDirectory;
 
 
         // 表示名
@@ -25,18 +27,18 @@ namespace NeeView
         public string? Name
         {
             get { return _name; }
-            set { if (SetProperty(ref _name, value)) RaisePropertyChanged(nameof(DisplayName)); }
+            set { if (SetProperty(ref _name, string.IsNullOrWhiteSpace(value) ? null : value.Trim())) OnPropertyChanged(nameof(DisplayName)); }
         }
 
         // コマンド
         public string? Command
         {
             get { return _command; }
-            set { if (SetProperty(ref _command, value?.Trim())) RaisePropertyChanged(nameof(DisplayName)); }
+            set { if (SetProperty(ref _command, string.IsNullOrWhiteSpace(value) ? null : value.Trim())) OnPropertyChanged(nameof(DisplayName)); }
         }
 
         // コマンドパラメータ
-        // $FILE = 渡されるファイルパス
+        // {File} = 渡されるファイルパス
         public string Parameter
         {
             get { return _parameter; }
@@ -58,7 +60,7 @@ namespace NeeView
         }
 
 
-        public async ValueTask ExecuteAsync(IEnumerable<Page> pages, CancellationToken token)
+        public async Task ExecuteAsync(IEnumerable<Page> pages, CancellationToken token)
         {
             var external = new ExternalAppUtility();
             await external.CallAsync(pages, this, token);
@@ -76,13 +78,20 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog(ex.Message, TextResources.GetString("OpenApplicationErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("OpenApplicationErrorDialog.Title"), ex.Message).ShowDialog();
             }
         }
 
         public object Clone()
         {
             return MemberwiseClone();
+        }
+
+        public void ValidatePlaceholder()
+        {
+            Command = Command is null ? null : StringTemplate.StringFormatTools.ValidatePlaceholder(Command, "NeeView");
+            Parameter = StringTemplate.StringFormatTools.ValidatePlaceholder(Parameter, "File");
+            Parameter = StringTemplate.StringFormatTools.ValidatePlaceholder(Parameter, "Uri");
         }
     }
 

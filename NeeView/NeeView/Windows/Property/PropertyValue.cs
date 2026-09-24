@@ -1,8 +1,15 @@
-﻿using NeeLaboratory.Collection;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.Collection;
 using NeeLaboratory.ComponentModel;
+using NeeView.Collections.ObjectModel;
+using NeeView.Effects;
 using NeeView.Windows.Controls;
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
@@ -11,8 +18,24 @@ using System.Windows.Media;
 
 namespace NeeView.Windows.Property
 {
-    public abstract class PropertyValue : BindableBase
+    public abstract class PropertyValue : ObservableObject
     {
+        /// <summary>
+        /// NoteConverter 用のソース
+        /// </summary>
+        public abstract object? RawValue { get; }
+
+        /// <summary>
+        /// 表示形式を指定する文字列
+        /// </summary>
+        public string? VisualType { get; set; }
+
+        /// <summary>
+        /// 項目をクリックしたときのアクション
+        /// </summary>
+        public Action<RoutedEventArgs>? Click { get; set; }
+
+
         public virtual string GetValueString()
         {
             throw new NotSupportedException();
@@ -24,14 +47,11 @@ namespace NeeView.Windows.Property
         }
 
         /// <summary>
-        /// NoteConverter 用のソース
+        /// 再構築
         /// </summary>
-        public abstract object? RawValue { get; }
-
-        /// <summary>
-        /// 表示形式を指定する文字列
-        /// </summary>
-        public string? VisualType { get; set; }
+        public virtual void Refresh()
+        {
+        }
     }
 
 
@@ -47,8 +67,8 @@ namespace NeeView.Windows.Property
             Setter.ValueChanged += (s, e) =>
             {
                 OnValueChanged();
-                RaisePropertyChanged(nameof(Value));
-                RaisePropertyChanged(nameof(RawValue));
+                OnPropertyChanged(nameof(Value));
+                OnPropertyChanged(nameof(RawValue));
             };
         }
 
@@ -82,6 +102,17 @@ namespace NeeView.Windows.Property
     }
 
 
+    public class PropertyValue_Data : PropertyValue<object>
+    {
+        public PropertyValue_Data(PropertyMemberElement setter, object data) : base(setter)
+        {
+            Data = data;
+        }
+
+        public object Data { get; }
+    }
+
+
     public class PropertyValue_Object : PropertyValue<object>
     {
         public PropertyValue_Object(PropertyMemberElement setter) : base(setter)
@@ -94,6 +125,13 @@ namespace NeeView.Windows.Property
     {
         public PropertyValue_Boolean(PropertyMemberElement setter) : base(setter)
         {
+            Click = ClickAction;
+        }
+
+        private void ClickAction(RoutedEventArgs e)
+        {
+            Value = !Value;
+            e.Handled = true;
         }
 
         public override void SetValueFromString(string value)
@@ -143,10 +181,80 @@ namespace NeeView.Windows.Property
     }
 
 
+    public class PropertyValue_IntegerMap : PropertyValue<int>
+    {
+        private readonly Func<KeyValuePairList<int, string>>? _getMap;
+        private KeyValuePairList<int, string> _map;
+        private bool _isComboBoxOpen;
+
+
+        public KeyValuePairList<int, string> Map
+        {
+            get { return _map; }
+            set { SetProperty(ref _map, value); }
+        }
+
+        public int SelectedValue
+        {
+            get { return Value; }
+            set { Value = value; }
+        }
+
+        public bool IsComboBoxOpen
+        {
+            get { return _isComboBoxOpen; }
+            set { SetProperty(ref _isComboBoxOpen, value); }
+        }
+
+        public PropertyValue_IntegerMap(PropertyMemberElement setter, IEnumerable<int>? values, IKeyValueListGenerator<int>? generator) : base(setter)
+        {
+            _getMap = setter.Options?.GetIntegerMapFunc;
+            if (_getMap is null && generator is not null)
+            {
+                _getMap = () => generator.CreateMap();
+            }
+
+            _map = _getMap?.Invoke()
+                ?? setter.Options?.IntegerMap
+                ?? values?.ToKeyValuePairList(e => e, e => e.ToString())
+                ?? new KeyValuePairList<int, string>();
+
+            Setter.ValueChanged += (s, e) =>
+            {
+                OnPropertyChanged(nameof(SelectedValue));
+            };
+
+            Click = ClickAction;
+        }
+
+        private void ClickAction(RoutedEventArgs e)
+        {
+            if (!IsComboBoxOpen)
+            {
+                IsComboBoxOpen = true;
+                e.Handled = true;
+            }
+        }
+
+        public override void SetValueFromString(string value)
+        {
+            Value = int.Parse(value);
+        }
+
+        public void UpdateMap()
+        {
+            if (_getMap != null)
+            {
+                this.Map = _getMap.Invoke();
+            }
+        }
+    }
+
     public class PropertyValue_StringMap : PropertyValue<string>
     {
         private readonly Func<KeyValuePairList<string, string>>? _getMap;
         private KeyValuePairList<string, string> _map;
+        private bool _isComboBoxOpen;
 
 
         public KeyValuePairList<string, string> Map
@@ -155,11 +263,16 @@ namespace NeeView.Windows.Property
             set { SetProperty(ref _map, value); }
         }
 
-
         public string? SelectedValue
         {
             get { return (string?)Value; }
             set { Value = value; }
+        }
+
+        public bool IsComboBoxOpen
+        {
+            get { return _isComboBoxOpen; }
+            set { SetProperty(ref _isComboBoxOpen, value); }
         }
 
         public PropertyValue_StringMap(PropertyMemberElement setter, IEnumerable<string>? strings) : base(setter)
@@ -172,8 +285,19 @@ namespace NeeView.Windows.Property
 
             Setter.ValueChanged += (s, e) =>
             {
-                RaisePropertyChanged(nameof(SelectedValue));
+                OnPropertyChanged(nameof(SelectedValue));
             };
+
+            Click = ClickAction;
+        }
+
+        private void ClickAction(RoutedEventArgs e)
+        {
+            if (!IsComboBoxOpen)
+            {
+                IsComboBoxOpen = true;
+                e.Handled = true;
+            }
         }
 
         public override void SetValueFromString(string value)
@@ -228,6 +352,7 @@ namespace NeeView.Windows.Property
     public class PropertyValue_Enum : PropertyValue<object>
     {
         private readonly Type _type;
+        private bool _isComboBoxOpen;
 
         public Dictionary<Enum, string> Map { get; private set; }
 
@@ -237,6 +362,12 @@ namespace NeeView.Windows.Property
             set { Value = value; }
         }
 
+        public bool IsComboBoxOpen
+        {
+            get { return _isComboBoxOpen; }
+            set { SetProperty(ref _isComboBoxOpen, value); }
+        }
+
         public PropertyValue_Enum(PropertyMemberElement setter, Type enumType) : base(setter)
         {
             _type = enumType;
@@ -244,8 +375,19 @@ namespace NeeView.Windows.Property
 
             Setter.ValueChanged += (s, e) =>
             {
-                RaisePropertyChanged(nameof(SelectedValue));
+                OnPropertyChanged(nameof(SelectedValue));
             };
+
+            Click = ClickAction;
+        }
+
+        private void ClickAction(RoutedEventArgs e)
+        {
+            if (!IsComboBoxOpen)
+            {
+                IsComboBoxOpen = true;
+                e.Handled = true;
+            }
         }
 
         public override void SetValueFromString(string value)
@@ -270,9 +412,14 @@ namespace NeeView.Windows.Property
 
     public class PropertyValue_Color : PropertyValue<Color>
     {
-        public PropertyValue_Color(PropertyMemberElement setter) : base(setter)
+        public PropertyValue_Color(PropertyMemberElement setter, Color? defaultColor = null) : base(setter)
         {
+            DefaultColor = defaultColor;
         }
+
+        public Color? DefaultColor { get; }
+
+        public SystemConfig System => Config.Current.System;
 
         public override void SetValueFromString(string value)
         {
@@ -500,7 +647,7 @@ namespace NeeView.Windows.Property
         public PropertyValue_PropertyValueWithNote(PropertyValue propertyValue, Type converterType)
         {
             _propertyValue = propertyValue;
-            _propertyValue.SubscribePropertyChanged(nameof(_propertyValue.RawValue), (s, e) => RaisePropertyChanged(nameof(Note)));
+            _propertyValue.SubscribePropertyChanged(nameof(_propertyValue.RawValue), (s, e) => OnPropertyChanged(nameof(Note)));
             _converter = Activator.CreateInstance(converterType) as IValueConverter ?? throw new ArgumentException($"{nameof(converterType)} is not IValueConverter.");
         }
 
@@ -518,6 +665,93 @@ namespace NeeView.Windows.Property
         public override void SetValueFromString(string value)
         {
             _propertyValue.SetValueFromString(value);
+        }
+    }
+
+
+    public partial class PropertyValue_ColorizeControlPoint : PropertyValue<ColorizeControlPoint>
+    {
+        public PropertyValue_ColorizeControlPoint(PropertyMemberElement setter) : base(setter)
+        {
+        }
+    }
+
+
+    public partial class PropertyValue_Collection : PropertyValue<object>
+    {
+        private readonly IList _collection;
+        private readonly IEditCollection? _editCollection;
+        private readonly PropertyMemberElement _element;
+
+        public PropertyValue_Collection(PropertyMemberElement setter, IList collection) : base(setter)
+        {
+            _element = setter;
+            _collection = collection;
+            _editCollection = collection as IEditCollection;
+
+            Refresh();
+        }
+
+        public ObservableCollection<PropertyMemberElement> Elements { get; set; } = new();
+
+        public override void Refresh()
+        {
+            var collectionType = _collection.GetType();
+
+            Elements.Clear();
+
+            for (int i = 0; i < _collection.Count; i++)
+            {
+                var item = _collection[i];
+                var indexerProp = collectionType.GetProperty("Item", [typeof(int)]);
+                Debug.Assert(indexerProp is not null);
+
+                var element = new PropertyMemberElement(_collection, indexerProp, [i], _element.MemberAttribute, _element.Options, _element.Data);
+                element.Name = $"{i}.";
+                element.IsHeaderVisible = false;
+                Elements.Add(element);
+            }
+
+            DeleteItemCommand.NotifyCanExecuteChanged();
+            NewItemCommand.NotifyCanExecuteChanged();
+        }
+
+        public bool CanDeleteItem(PropertyValue item)
+        {
+            return _editCollection?.CanDeleteItem(item) ?? false;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanDeleteItem))]
+        public void DeleteItem(PropertyValue item)
+        {
+            if (_editCollection is null) return;
+
+            var element = Elements.FirstOrDefault(e => e.TypeValue == item);
+            if (element is null) return;
+
+            var value = element.GetValue();
+            _editCollection.DeleteItem(value);
+
+            Refresh();
+        }
+
+        public bool CanNewItem(PropertyValue item)
+        {
+            return _editCollection?.CanNewItem(item) ?? false;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanNewItem))]
+        public void NewItem(PropertyValue item)
+        {
+            if (_editCollection is null) return;
+
+            var element = Elements.FirstOrDefault(e => e.TypeValue == item);
+            if (element is null) return;
+
+            var value = element.GetValue();
+            _editCollection.NewItem(value);
+
+            Refresh();
         }
     }
 }

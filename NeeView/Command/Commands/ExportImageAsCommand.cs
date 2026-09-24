@@ -9,8 +9,9 @@ namespace NeeView
             this.Group = TextResources.GetString("CommandGroup.File");
             this.ShortCutKey = new ShortcutKey("Ctrl+S");
             this.IsShowMessage = false;
+            this.IsCloneable = false;
 
-            this.ParameterSource = new CommandParameterSource(new ExportImageAsCommandParameter());
+            this.ParameterSource = new CommandParameterSource(new ExportImageAsCommandParameter()) { Obsolete = true };
         }
 
         public override bool CanExecute(object? sender, CommandContext e)
@@ -20,7 +21,7 @@ namespace NeeView
 
         public override void Execute(object? sender, CommandContext e)
         {
-            BookOperation.Current.Control.ExportDialog(e.Parameter.Cast<ExportImageAsCommandParameter>());
+            BookOperation.Current.Control.ExportDialog();
         }
     }
 }

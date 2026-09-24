@@ -1,5 +1,6 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeView.Collections.Generic;
@@ -18,13 +19,15 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace NeeView.PageFrames
 {
     // TODO: ごちゃっとしてるので整備する
     // TODO: IsStaticFrame ON/OFF でのスクロール制御の違いが煩雑になっているので良くする
-    [NotifyPropertyChanged]
-    public partial class PageFrameBox : Grid, INotifyPropertyChanged, IDisposable, ICanvasToViewTranslator, IDragTransformContextFactory
+    [LocalDebug]
+    [INotifyPropertyChanged]
+    public partial class PageFrameBox : Grid, IDisposable, ICanvasToViewTranslator, IDragTransformContextFactory
     {
         private readonly PageFrameContainerCollection _containers;
         private readonly PageFrameScrollViewer _scrollViewer;
@@ -52,7 +55,8 @@ namespace NeeView.PageFrames
         private readonly OnceDispatcher _onceDispatcher;
         private bool _isStarted;
         private Dictionary<PageFrameContent, double> _stretchScaleRateMap = new();
-        private PageFrameBoxDelayMove _delayMove;
+        private readonly PageFrameBoxDelayMove _delayMove;
+        private PageFrameAlignment _pageFrameAlignment = PageFrameAlignment.Center;
 
         public PageFrameBox(PageFrameContext context, BookContext bookContext)
         {
@@ -86,11 +90,12 @@ namespace NeeView.PageFrames
             var elementScaleFactory = new PageFrameElementScaleFactory(_context, _transformMap, loupeContext);
             _loader = new BookPageLoader(_bookContext, frameFactory, _viewSourceMap, elementScaleFactory, _bookContext.BookMemoryService, _context.PerformanceConfig);
             _disposables.Add(_loader);
-            _disposables.Add(_loader.SubscribePropertyChanged(nameof(BookPageLoader.IsBusy), (s, e) => RaisePropertyChanged(nameof(IsBusy))));
+            _disposables.Add(_loader.SubscribePropertyChanged(nameof(BookPageLoader.IsBusy), (s, e) => OnPropertyChanged(nameof(IsBusy))));
 
             var baseScaleTransform = new BaseScaleTransform(_context);
             _disposables.Add(baseScaleTransform);
             var containerFactory = new PageFrameContainerFactory(_context, _transformMap, _viewSourceMap, loupeContext, baseScaleTransform, _calculator);
+            _disposables.Add(containerFactory);
             _containers = new PageFrameContainerCollection(_context, frameFactory, containerFactory);
             _disposables.Add(_containers);
             _rectMath = new PageFrameContainerCollectionRectMath(_context, _containers);
@@ -103,13 +108,10 @@ namespace NeeView.PageFrames
             _disposables.Add(_viewBox);
             _cleaner = new PageFrameContainerCleaner(_context, _containers);
             _filler = new PageFrameContainerFiller(_context, _bookContext, _containers, _rectMath);
-            _visiblePageWatcher = new PageFrameContainerVisiblePageWatcher(_context, _viewBox, _rectMath, _layout);
 
-            var effectGrid = new Grid() { Name = "EffectLayer" };
-            effectGrid.Loaded += (s, e) => ((Grid)s).SetBinding(Grid.EffectProperty, new Binding(nameof(ImageEffect.Effect)) { Source = ImageEffect.Current });
-            effectGrid.Unloaded += (s, e) => BindingOperations.ClearBinding((Grid)s, Grid.EffectProperty);
-            effectGrid.Children.Add(_scrollViewer);
-            this.Children.Add(effectGrid);
+            var effectPane = new EffectPanel(Config.Current.ImageEffect.Layers, _scrollViewer);
+            _disposables.Add(effectPane);
+            this.Children.Add(effectPane);
 
             var gridLine = new GridLine(ImageGridTarget.Screen) { Name = "ScreenGridLine" };
             _disposables.Add(gridLine);
@@ -120,12 +122,14 @@ namespace NeeView.PageFrames
 
             _dragTransformContextFactory = new DragTransformContextFactory(this, _transformControlFactory, Config.Current.View, Config.Current.Mouse, Config.Current.Loupe);
 
-            _selected = new SelectedContainer(_containers, SelectCenterNode);
+            _selected = new SelectedContainer(_containers, SelectTargetNode);
             _disposables.Add(_selected);
             _disposables.Add(_selected.SubscribePropertyChanged(nameof(_selected.PageRange),
                 (s, e) => _bookContext.SelectedRange = _selected.PageRange));
             _disposables.Add(_selected.SubscribeViewContentChanged(
                  (s, e) => ViewContentChanged?.Invoke(this, e)));
+
+            _visiblePageWatcher = new PageFrameContainerVisiblePageWatcher(_context, _viewBox, _rectMath, _layout, _selected);
 
             _disposables.Add(_scrollViewer.SubscribeSizeChanged(_context.SetCanvasSize));
             _disposables.Add(_containers.SubscribeCollectionChanged(ContainerCollection_CollectionChanged));
@@ -178,9 +182,6 @@ namespace NeeView.PageFrames
             IsStarted = true;
         }
 
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
 
         /// <summary>
         /// ページ終端を超えて移動しようとした
@@ -397,16 +398,16 @@ namespace NeeView.PageFrames
             }
         }
 
-        private LinkedListNode<PageFrameContainer> SelectCenterNode()
+        private LinkedListNode<PageFrameContainer> SelectTargetNode()
         {
-            return _rectMath.GetViewCenterContainer(_viewBox.Rect) ?? _containers.CollectNode().First();
+            return _rectMath.GetViewContainer(_viewBox.Rect, _pageFrameAlignment) ?? _containers.CollectNode().First();
         }
 
         private void Context_SizeChanging(object? sender, SizeChangedEventArgs e)
         {
             if (_disposedValue) return;
 
-            _containers.Anchor.Set(_rectMath.GetViewCenterContainer(_viewBox.Rect), _containers.Anchor.Direction);
+            _containers.Anchor.Set(_rectMath.GetViewContainer(_viewBox.Rect, _pageFrameAlignment), _containers.Anchor.Direction);
             StoreStretchScaleRate(e.PreviousSize);
         }
 
@@ -467,7 +468,16 @@ namespace NeeView.PageFrames
 
             // アンカーを選択コンテナにする
             var node = _selected.Node;
-            _containers.Anchor.Set(node);
+            if (resetLayout)
+            {
+                // レイアウトをリセットするときは方向もリセット
+                var direction = _selected.Page == _bookContext.Last ? LinkedListDirection.Previous : LinkedListDirection.Next;
+                _containers.Anchor.Set(node, direction);
+            }
+            else
+            {
+                _containers.Anchor.Set(node);
+            }
 
             // コンテナにダーティーフラグを設定
             _containers.SetDirty(dirtyLevel);
@@ -478,6 +488,7 @@ namespace NeeView.PageFrames
             // 選択コンテナ配置初期化
             if (resetLayout)
             {
+                UpdateFrameOpacity(node);
                 node.Value.ResetLayout();
             }
 
@@ -539,11 +550,11 @@ namespace NeeView.PageFrames
             switch (e.PropertyName)
             {
                 case nameof(_bookContext.SelectedRange):
-                    RaisePropertyChanged(nameof(SelectedRange));
+                    OnPropertyChanged(nameof(SelectedRange));
                     return;
 
                 case nameof(_bookContext.Pages):
-                    RaisePropertyChanged(nameof(Pages));
+                    OnPropertyChanged(nameof(Pages));
                     return;
             }
         }
@@ -610,6 +621,7 @@ namespace NeeView.PageFrames
                     break;
 
                 case nameof(Context.FrameOrientation):
+                case nameof(Context.PageChangeType):
                     UpdateContainers(PageFrameDirtyLevel.Moderate, TransformMask.None, true, true);
                     break;
 
@@ -620,8 +632,9 @@ namespace NeeView.PageFrames
                     UpdateContainers(PageFrameDirtyLevel.Heavy, TransformMask.Point, true, true);
                     break;
 
+                case nameof(Context.IsPlaying):
                 case nameof(Context.IsLoopPage):
-                    MoveToNormalPosition();
+                    MoveToNormalPosition(); // NOTE: 位置を変えないページ移動の挙動にもなる
                     break;
 
                 case nameof(Context.IsIgnoreImageDpi):
@@ -796,7 +809,7 @@ namespace NeeView.PageFrames
             else
             {
                 _delayMove.Cancel();
-                _containers.Anchor.Set(_rectMath.GetViewCenterContainer(_viewBox.Rect, _containers.CollectNode<PageFrameContent>().Where(e => e != next)), direction);
+                _containers.Anchor.Set(_rectMath.GetViewContainer(_viewBox.Rect, _containers.CollectNode<PageFrameContent>().Where(e => e != next).ToList(), _pageFrameAlignment), direction);
                 // TODO: MoveToNextFrame では以下のように基準が null だった。この差が必要なのか確認する。
                 //_containers.Anchor.Set(null, direction);
 
@@ -827,18 +840,20 @@ namespace NeeView.PageFrames
             }
 
             _filler.FillContainersWhenAligned(_viewBox.Rect, next, direction);
-            _layout.Layout();
-            _layout.Flush();
-            _containers.Anchor.Set(next, direction);
 
             _context.SetAutoStretchTarget(next.Value.FrameRange);
             _selected.Set(next, true);
 
-            AssertSelectedExists();
-            ScrollToViewOrigin(next, direction);
-            Cleanup();
+            _layout.Layout();
+            _layout.Flush();
+            _containers.Anchor.Set(next, direction);
 
-            _scrollLock.SetLock(_context.ViewConfig.IsMoveLockStart);
+            AssertSelectedExists();
+            UpdateFrameOpacity(next);
+            ScrollToViewOrigin(next, direction);
+            Cleanup(next);
+
+            _scrollLock.SetLock(_context.ViewConfig.MovementConstraint.IsLockStart);
             SetSnapAnchor();
 
             if (flush || _context.IsAutoStretch)
@@ -907,6 +922,10 @@ namespace NeeView.PageFrames
             // reset scale center
             AutoCenterContext.ResetScaleCenter(horizontalAlignment, verticalAlignment);
 
+            // memory origin in PageFrameContent
+            pageFrameContent.HorizontalOrigin = horizontalAlignment;
+            pageFrameContent.VerticalOrigin = verticalAlignment;
+
             // scroll content
             point.X = -point.X; // コンテンツ座標系に補正する
             point.Y = -point.Y;
@@ -924,9 +943,11 @@ namespace NeeView.PageFrames
                 ViewHorizontalOrigin.Left => HorizontalAlignment.Left,
                 ViewHorizontalOrigin.Right => HorizontalAlignment.Right,
                 ViewHorizontalOrigin.DirectionDependent => math.GetHorizontalAlignment(dir),
+                ViewHorizontalOrigin.BindingDirectionDependent => _context.ReadOrder == PageReadOrder.LeftToRight ? HorizontalAlignment.Left : HorizontalAlignment.Right,
                 ViewHorizontalOrigin.CenterOrLeft => math.ContainsHorizontal() ? HorizontalAlignment.Center : HorizontalAlignment.Left,
                 ViewHorizontalOrigin.CenterOrRight => math.ContainsHorizontal() ? HorizontalAlignment.Center : HorizontalAlignment.Right,
                 ViewHorizontalOrigin.CenterOrDirectionDependent => math.ContainsHorizontal() ? HorizontalAlignment.Center : math.GetHorizontalAlignment(dir),
+                ViewHorizontalOrigin.CenterOrBindingDirectionDependent => math.ContainsHorizontal() ? HorizontalAlignment.Center : _context.ReadOrder == PageReadOrder.LeftToRight ? HorizontalAlignment.Left : HorizontalAlignment.Right,
                 _ => throw new InvalidEnumArgumentException(nameof(origin), (int)origin, typeof(ViewHorizontalOrigin)),
             };
         }
@@ -973,14 +994,18 @@ namespace NeeView.PageFrames
             }
 
             var nextIndex = frameRange.Top(direction.ToSign()).Index + direction.ToSign();
-            if (_context.IsLoopPage)
+
+            if (!AppState.Current.IsProcessingBook)
             {
-                nextIndex = _bookContext.NormalizeIndex(nextIndex);
-            }
-            else if (!_bookContext.ContainsIndex(nextIndex))
-            {
-                PageTerminated?.Invoke(this, new PageTerminatedEventArgs(direction.ToSign(), false));
-                return;
+                if (_context.IsLoopPage)
+                {
+                    nextIndex = _bookContext.NormalizeIndex(nextIndex);
+                }
+                else if (!_bookContext.ContainsIndex(nextIndex))
+                {
+                    PageTerminated?.Invoke(this, new PageTerminatedEventArgs(direction.ToSign(), false));
+                    return;
+                }
             }
 
             var nextPosition = new PagePosition(nextIndex, (direction == LinkedListDirection.Next ? 0 : 1));
@@ -1010,13 +1035,16 @@ namespace NeeView.PageFrames
 
             var pos = frameRange.Next(direction.ToSign());
 
-            if (_context.IsLoopPage)
+            if (!AppState.Current.IsProcessingBook)
             {
-            }
-            else if (!_bookContext.ContainsIndex(pos.Index))
-            {
-                PageTerminated?.Invoke(this, new PageTerminatedEventArgs(direction.ToSign(), false));
-                return;
+                if (_context.IsLoopPage)
+                {
+                }
+                else if (!_bookContext.ContainsIndex(pos.Index))
+                {
+                    PageTerminated?.Invoke(this, new PageTerminatedEventArgs(direction.ToSign(), false));
+                    return;
+                }
             }
 
             MoveTo(pos, direction, false, true, false);
@@ -1031,18 +1059,29 @@ namespace NeeView.PageFrames
             if (_disposedValue) return;
             if (!_bookContext.IsEnabled) return;
 
-            var position = new PagePosition(SelectedRange.Min.Index + delta, 0);
+            var index = SelectedRange.Min.Index + delta;
+            var normalizeIndex = _bookContext.NormalizeIndex(index);
+            var normalizeCycle = _bookContext.NormalizeCycle(index);
+            var normalizeAlignmentIndex = BookTools.WidwPageAlignment(normalizeIndex);
+            var fixedIndex = (_bookContext.LastIndex - _bookContext.FirstIndex + 1) * normalizeCycle + normalizeAlignmentIndex;
+            //Debug.WriteLine($"Alignment: {index} -> {fixedIndex}");
+
+            var position = new PagePosition(fixedIndex, 0);
             var direction = LinkedListDirection.Next;
-            if (_context.IsLoopPage)
+
+            if (!AppState.Current.IsProcessingBook)
             {
-            }
-            else if (!_bookContext.ContainsIndex(position.Index))
-            {
-                (var nextPosition, var nextDirection) = CorrectPosition(new(position, direction), true);
-                if ((nextDirection == LinkedListDirection.Next ? SelectedRange.Min.Index : SelectedRange.Max.Index) == nextPosition.Index)
+                if (_context.IsLoopPage)
                 {
-                    PageTerminated?.Invoke(this, new PageTerminatedEventArgs(Math.Sign(delta), false));
-                    return;
+                }
+                else if (!_bookContext.ContainsIndex(position.Index))
+                {
+                    (var nextPosition, var nextDirection) = CorrectPosition(new(position, direction), true);
+                    if ((nextDirection == LinkedListDirection.Next ? SelectedRange.Min.Index : SelectedRange.Max.Index) == nextPosition.Index)
+                    {
+                        PageTerminated?.Invoke(this, new PageTerminatedEventArgs(Math.Sign(delta), false));
+                        return;
+                    }
                 }
             }
 
@@ -1168,6 +1207,11 @@ namespace NeeView.PageFrames
         /// </summary>
         public void ScrollToPreset(HorizontalAlignment horizontal, VerticalAlignment vertical, bool snap)
         {
+            ScrollToPreset(horizontal, vertical, snap, _context.ScrollDuration, null, null);
+        }
+
+        public void ScrollToPreset(HorizontalAlignment horizontal, VerticalAlignment vertical, bool snap, TimeSpan span, IEasingFunction? easeX, IEasingFunction? easeY)
+        {
             if (_disposedValue) return;
             if (!_bookContext.IsEnabled) return;
 
@@ -1180,7 +1224,7 @@ namespace NeeView.PageFrames
             var area = new DragArea(viewRect, contentRect);
             var delta = area.SnapAlignment(horizontal, vertical, snap);
 
-            AddPosition(delta.X, delta.Y, _context.ScrollDuration);
+            AddPosition(delta.X, delta.Y, span, easeX, easeY);
         }
 
 
@@ -1233,7 +1277,7 @@ namespace NeeView.PageFrames
         // TODO: now 引数はどうなのか？
         // - NScroll の時間パラメータ
         // - 連続判定によるカーブ指定
-        private void AddPosition(double dx, double dy, TimeSpan span)
+        private void AddPosition(double dx, double dy, TimeSpan span, IEasingFunction? easeX = null, IEasingFunction? easeY = null)
         {
             if (_disposedValue) return;
             if (!_bookContext.IsEnabled) return;
@@ -1246,11 +1290,30 @@ namespace NeeView.PageFrames
             var transform = _transformControlFactory.Create(node.Value);
 
             var delta = new Vector(dx, dy);
-            transform.SetPoint(transform.Point + delta, span);
+            transform.SetPoint(transform.Point + delta, span, easeX, easeY);
 
             _selected.SetAuto();
             AssertSelectedExists();
             ResetSnapAnchor();
+        }
+
+        /// <summary>
+        /// スクロールキャンセル
+        /// </summary>
+        public void CancelScroll()
+        {
+            if (_disposedValue) return;
+            if (!_bookContext.IsEnabled) return;
+
+            var node = _selected.Node;
+            AssertSelectedExists();
+            if (node?.Value.Content is not PageFrameContent) return;
+
+            SetControlContainer(node);
+            var transform = _transformControlFactory.Create(node.Value);
+
+            var pos = transform.ViewPoint;
+            transform.SetPoint(pos, TimeSpan.Zero);
         }
 
         /// <summary>
@@ -1324,6 +1387,27 @@ namespace NeeView.PageFrames
             _layout.Layout(anchor);
         }
 
+        /// <summary>
+        /// 表示ノードを指定した Cleanup
+        /// </summary>
+        /// <remarks>
+        /// フェードページ遷移のときに専用のCleanupを実行する
+        /// </remarks>
+        /// <param name="node"></param>
+        private void Cleanup(LinkedListNode<PageFrameContainer> node)
+        {
+            if (_context.PageChangeType == PageMoveType.Fade)
+            {
+                // 対象とその前後以外のコンテナを削除
+                _cleaner.CleanupFixed(node);
+            }
+            else
+            {
+                // 表示範囲外のコンテナを削除
+                Cleanup();
+            }
+        }
+
         private void Cleanup(bool isUpdateSelected)
         {
             Cleanup();
@@ -1334,6 +1418,9 @@ namespace NeeView.PageFrames
             }
         }
 
+        /// <summary>
+        /// 表示範囲外のコンテナを削除
+        /// </summary>
         private void Cleanup()
         {
             _cleaner.Cleanup(_viewBox.ViewingRect);
@@ -1506,6 +1593,69 @@ namespace NeeView.PageFrames
         }
 
         /// <summary>
+        /// 基準ベージのアライメント設定
+        /// </summary>
+        /// <param name="horizontalOrigin"></param>
+        /// <param name="verticalOrigin"></param>
+        /// <param name="direction"></param>
+        /// <exception cref="InvalidEnumArgumentException"></exception>
+
+        private void SetPageFrameAlignment(ViewHorizontalOrigin horizontalOrigin, ViewVerticalOrigin verticalOrigin, LinkedListDirection direction)
+        {
+            var orientation = _context.FrameOrientation;
+
+            if (orientation == PageFrameOrientation.Horizontal)
+            {
+                _pageFrameAlignment = horizontalOrigin switch
+                {
+                    ViewHorizontalOrigin.Center => PageFrameAlignment.Center,
+                    ViewHorizontalOrigin.Left => _context.ReadOrder == PageReadOrder.LeftToRight ? PageFrameAlignment.Min : PageFrameAlignment.Max,
+                    ViewHorizontalOrigin.Right => _context.ReadOrder == PageReadOrder.LeftToRight ? PageFrameAlignment.Max : PageFrameAlignment.Min,
+                    ViewHorizontalOrigin.DirectionDependent => direction == LinkedListDirection.Next ? PageFrameAlignment.Min : PageFrameAlignment.Max,
+                    ViewHorizontalOrigin.BindingDirectionDependent => PageFrameAlignment.Min,
+                    ViewHorizontalOrigin.CenterOrLeft => PageFrameAlignment.Center,
+                    ViewHorizontalOrigin.CenterOrRight => PageFrameAlignment.Center,
+                    ViewHorizontalOrigin.CenterOrDirectionDependent => PageFrameAlignment.Center,
+                    ViewHorizontalOrigin.CenterOrBindingDirectionDependent => PageFrameAlignment.Center,
+                    _ => throw new InvalidEnumArgumentException(nameof(horizontalOrigin), (int)horizontalOrigin, typeof(ViewHorizontalOrigin)),
+                };
+            }
+            else
+            {
+                _pageFrameAlignment = verticalOrigin switch
+                {
+                    ViewVerticalOrigin.Center => PageFrameAlignment.Center,
+                    ViewVerticalOrigin.Top => PageFrameAlignment.Min,
+                    ViewVerticalOrigin.Bottom => PageFrameAlignment.Max,
+                    ViewVerticalOrigin.DirectionDependent => direction == LinkedListDirection.Next ? PageFrameAlignment.Min : PageFrameAlignment.Max,
+                    ViewVerticalOrigin.CenterOrTop => PageFrameAlignment.Center,
+                    ViewVerticalOrigin.CenterOrBottom => PageFrameAlignment.Center,
+                    ViewVerticalOrigin.CenterOrDirectionDependent => PageFrameAlignment.Center,
+                    _ => throw new InvalidEnumArgumentException(nameof(verticalOrigin), (int)verticalOrigin, typeof(ViewVerticalOrigin)),
+                };
+            }
+
+            LocalDebug.WriteLine($"{_pageFrameAlignment}");
+        }
+
+        /// <summary>
+        /// コンテナのフェード設定
+        /// </summary>
+        /// <param name="node"></param>
+        /// <exception cref="NotImplementedException"></exception>
+        private void UpdateFrameOpacity(LinkedListNode<PageFrameContainer> node)
+        {
+            if (_context.PageChangeType == PageMoveType.Fade)
+            {
+                _containers.Fade(node);
+            }
+            else
+            {
+                _containers.ResetFade();
+            }
+        }
+
+        /// <summary>
         /// 対象を表示中央にスクロール。サイズオーバーする場合は方向指定で表示位置を決定する。
         /// </summary>
         private void ScrollToViewOrigin(LinkedListNode<PageFrameContainer> node, LinkedListDirection direction, ScrollToViewOriginOption options = ScrollToViewOriginOption.None)
@@ -1520,6 +1670,8 @@ namespace NeeView.PageFrames
                 verticalOrigin = ViewVerticalOrigin.Center;
             }
 
+            SetPageFrameAlignment(horizontalOrigin, verticalOrigin, direction);
+
             // scroll frame
             if (!options.HasFlag(ScrollToViewOriginOption.IgnoreFrameScroll))
             {
@@ -1528,6 +1680,24 @@ namespace NeeView.PageFrames
 
             // scroll content
             ScrollContentToOrigin(node, horizontalOrigin, verticalOrigin, direction);
+
+            // auto scroll
+            if (node == _selected.Node)
+            {
+                AutoScroll();
+            }
+        }
+
+        /// <summary>
+        /// スライドショー用自動スクロール
+        /// </summary>
+        private void AutoScroll()
+        {
+            if (_context.IsAutoScroll && _context.AutoScrollDuration > TimeSpan.FromMilliseconds(100))
+            {
+                var horizontal = Config.Current.BookSetting.BookReadOrder == PageReadOrder.LeftToRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+                ScrollToPreset(horizontal, VerticalAlignment.Bottom, false, _context.AutoScrollDuration, EaseTools.LinearEase, EaseTools.LinearEase);
+            }
         }
 
 
@@ -1600,8 +1770,17 @@ namespace NeeView.PageFrames
         {
             if (_disposedValue) return;
 
+            Debug.WriteLine($"MediaTerminated: direction={direction}, isMedia={isMedia}");
+
+            // TODO: メディアの終端到達、正方向、動画ブックではなく、現在ページが動画ページの場合、このフレームに再生済フラグをつける？
+            // TODO: スライドショー送り判定で、このフラグをチェック、動画ページでありかつリピートでなければ、終端イベントを購読して待つ
+
             if (isMedia && !_bookContext.IsMedia) return;
-            PageTerminated?.Invoke(sender, new PageTerminatedEventArgs(direction, isMedia));
+
+            if (!AppState.Current.IsProcessingBook)
+            {
+                PageTerminated?.Invoke(sender, new PageTerminatedEventArgs(direction, isMedia));
+            }
         }
 
         /// <summary>

@@ -42,7 +42,7 @@ namespace NeeView
                         image =>
                         {
                             _icon = image;
-                            RaisePropertyChanged(nameof(Icon));
+                            OnPropertyChanged(nameof(Icon));
                         });
                 }
 
@@ -59,7 +59,7 @@ namespace NeeView
             set { SetProperty(ref _isReady, value); }
         }
 
-        private async ValueTask InitializeAsync()
+        private async Task InitializeAsync()
         {
             IsDelayCreation = true;
 
@@ -102,7 +102,7 @@ namespace NeeView
         public override void RefreshIcon()
         {
             _iconInitialized = false;
-            RaisePropertyChanged(nameof(Icon));
+            OnPropertyChanged(nameof(Icon));
         }
 
         protected override void OnException(DirectoryNode sender, NotifyCrateDirectoryChildrenExcepionEventArgs e)

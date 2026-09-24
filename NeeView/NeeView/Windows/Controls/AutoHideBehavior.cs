@@ -253,6 +253,7 @@ namespace NeeView.Windows.Controls
             this.AssociatedObject.LostFocus += AssociatedObject_LostFocus;
             this.AssociatedObject.PreviewKeyDown += AssociatedObject_PreviewKeyDown;
             this.AssociatedObject.Loaded += AssociatedObject_Loaded;
+            this.AssociatedObject.Unloaded += AssociatedObject_Unloaded;
 
             _isAttached = true;
             UpdateVisibility(UpdateVisibilityOption.All);
@@ -269,8 +270,9 @@ namespace NeeView.Windows.Controls
             this.AssociatedObject.IsKeyboardFocusWithinChanged -= AssociatedObject_IsKeyboardFocusWithinChanged;
             this.AssociatedObject.GotFocus -= AssociatedObject_GotFocus;
             this.AssociatedObject.LostFocus -= AssociatedObject_LostFocus;
-            this.AssociatedObject.PreviewKeyDown += AssociatedObject_PreviewKeyDown;
-            this.AssociatedObject.Unloaded += AssociatedObject_Unloaded;
+            this.AssociatedObject.PreviewKeyDown -= AssociatedObject_PreviewKeyDown;
+            this.AssociatedObject.Loaded -= AssociatedObject_Loaded;
+            this.AssociatedObject.Unloaded -= AssociatedObject_Unloaded;
 
             BindingOperations.ClearBinding(this.AssociatedObject, FrameworkElement.VisibilityProperty);
         }
@@ -281,6 +283,8 @@ namespace NeeView.Windows.Controls
             _window.MouseMove += Screen_MouseMove;
             _window.MouseLeave += Screen_MouseLeave;
             _window.StateChanged += Window_StateChanged;
+
+            PopupWatcher.TargetElementChanged += PopupWatcher_TargetElementChanged;
         }
 
         private void AssociatedObject_Unloaded(object? sender, RoutedEventArgs e)
@@ -292,6 +296,8 @@ namespace NeeView.Windows.Controls
                 _window.StateChanged -= Window_StateChanged;
                 _window = null;
             }
+
+            PopupWatcher.TargetElementChanged -= PopupWatcher_TargetElementChanged;
         }
 
 
@@ -362,6 +368,11 @@ namespace NeeView.Windows.Controls
                 SetVisibility(isVisible: false, isVisibleDelay: false, now: false, isForce: true);
             }
         }
+        private void PopupWatcher_TargetElementChanged(object? sender, TargetElementChangedEventArgs e)
+        {
+            if (!IsEnabled) return;
+            UpdateVisibility(UpdateVisibilityOption.None);
+        }
 
         private void Screen_MouseMove(object? sender, MouseEventArgs e)
         {
@@ -377,7 +388,7 @@ namespace NeeView.Windows.Controls
 
         private void Description_VisibleOnce(object? sender, VisibleOnceEventArgs e)
         {
-            VisibleOnce(e.IsVisible);
+            VisibleOnce(e.State, e.Callback);
         }
 
         /// <summary>
@@ -517,6 +528,8 @@ namespace NeeView.Windows.Controls
 
         private void SetVisibility(bool isVisible, bool isVisibleDelay, bool now, bool isForce)
         {
+            //Debug.WriteLine($"AutoHide: {Name}: IsVisible={isVisible}");
+
             if (isVisible)
             {
                 var option = isForce ? DelayValueOverwriteOption.Force : DelayValueOverwriteOption.Shorten;
@@ -532,13 +545,17 @@ namespace NeeView.Windows.Controls
         }
 
 
-        public void VisibleOnce(bool isVisible)
+        public void VisibleOnce(StateRequest state, Action<bool>? callback)
         {
             if (!_isAttached) return;
             if (!IsEnabled) return;
 
+            var isVisible = state.ToIsEnabled(this.AssociatedObject.IsVisible);
+
             SetVisibility(isVisible: isVisible, isVisibleDelay: false, now: true, isForce: true);
             UpdateVisibility();
+
+            callback?.Invoke(isVisible);
         }
 
         /// <summary>
@@ -596,9 +613,9 @@ namespace NeeView.Windows.Controls
         /// <summary>
         /// 一度だけ表示させる命令をBehaviorに送る
         /// </summary>
-        public void VisibleOnce(bool isVisible)
+        public void VisibleOnce(StateRequest state, Action<bool>? callback = null)
         {
-            VisibleOnceCall?.Invoke(this, new VisibleOnceEventArgs(isVisible));
+            VisibleOnceCall?.Invoke(this, new VisibleOnceEventArgs(state, callback));
         }
 
         /// <summary>
@@ -616,11 +633,14 @@ namespace NeeView.Windows.Controls
         {
         }
 
-        public VisibleOnceEventArgs(bool isVisible)
+        public VisibleOnceEventArgs(StateRequest state, Action<bool>? callback = null)
         {
-            IsVisible = isVisible;
+            State = state;
+            Callback = callback;
         }
 
-        public bool IsVisible { get; } = true;
+        public StateRequest State { get; } = StateRequest.Enable;
+        public Action<bool>? Callback { get; }
+
     }
 }

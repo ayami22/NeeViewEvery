@@ -107,11 +107,11 @@ DLL: Jint.dll
 * URL: [Jint](https://github.com/sebastienros/jint)
 * License: [BSD 2-Clause License](https://github.com/sebastienros/jint/blob/dev/LICENSE.txt)
 
-DLL: Esprima.dll
+DLL: Acornima.dll
 
-* Copyright (c) Sebastien Ros. All rights reserved.
-* URL: [Esprima .NET](https://github.com/sebastienros/esprima-dotnet)
-* License: [BSD 3-Clause License](https://github.com/sebastienros/esprima-dotnet/blob/dev/LICENSE.txt)
+* Copyright (c) Adam Simon. All rights reserved.
+* URL: [Esprima .NET](https://github.com/adams85/acornima)
+* License: [BSD 3-Clause License](https://github.com/adams85/acornima/blob/master/LICENSE)
 
 ### MetadataExtractor
 
@@ -179,3 +179,26 @@ DLL: libwebp.dll, libsharpyuv.dll, libwebpdemux.dll
 * URL: [libwebp](https://github.com/webmproject/libwebp)
 * License: [BSD 3-Clause License](https://github.com/webmproject/libwebp/blob/main/COPYING)
  
+### Generator.Equals
+
+Code-in:
+
+* Copyright 2020 Diego Frata
+* URL: [Generator.Equals](https://github.com/diegofrata/Generator.Equals)
+* License: [MIT license](https://github.com/diegofrata/Generator.Equals/blob/main/LICENCE.md)
+
+### .NET Community Toolkit
+
+DLL: CommunityToolkit.Mvvm.dll
+
+* Copyright © .NET Foundation and Contributors All rights reserved.
+* URL: [.NET Community Toolkit](https://github.com/CommunityToolkit/dotnet)
+* License: [MIT License ](https://github.com/CommunityToolkit/dotnet/blob/main/License.md)
+
+### H.NotifyIcon
+
+DLL: H.NotifyIcon.dll, H.NotifyIcon.Wpf.dll, H.GeneratedIcons.System.Drawing.dll
+
+* Copyright (c) 2020 havendv
+* URL: [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon)
+* License: [MIT License ](https://github.com/HavenDV/H.NotifyIcon/blob/master/LICENSE.md)

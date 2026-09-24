@@ -1,14 +1,13 @@
-﻿using NeeLaboratory.Generators;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media.Animation;
 
 namespace NeeView.PageFrames
 {
-    [NotifyPropertyChanged]
-    public partial class NavigateTransformControl : ITransformControl, INotifyPropertyChanged
+    public partial class NavigateTransformControl : ObservableObject, ITransformControl
     {
         private PageFrameBoxPresenter _presenter;
         private PageFrameTransformAccessor? _source;
@@ -18,12 +17,11 @@ namespace NeeView.PageFrames
             _presenter = presenter;
             _presenter.SelectedRangeChanged += (s, e) => UpdateSource();
 
+            Config.Current.BookSetting.SubscribePropertyChanged(nameof(BookSettingConfig.BaseScale),
+                (s, e) => OnPropertyChanged(nameof(BaseScale)));
+
             UpdateSource();
         }
-
-        [Subscribable]
-        public event PropertyChangedEventHandler? PropertyChanged;
-
 
         public double Scale => _source?.Scale ?? 1.0;
 
@@ -34,6 +32,8 @@ namespace NeeView.PageFrames
         public bool IsFlipHorizontal => _source?.IsFlipHorizontal ?? false;
 
         public bool IsFlipVertical => _source?.IsFlipVertical ?? false;
+
+        public double BaseScale => Config.Current.BookSetting.BaseScale;
 
 
         private void UpdateSource()
@@ -51,7 +51,7 @@ namespace NeeView.PageFrames
             if (source is null) return;
             _source = source;
             _source.TransformChanged += Source_TransformChanged;
-            RaisePropertyChanged(null);
+            OnPropertyChanged("");
         }
 
         private void Detach()
@@ -66,19 +66,19 @@ namespace NeeView.PageFrames
             switch (e.Action)
             {
                 case TransformAction.Scale:
-                    RaisePropertyChanged(nameof(Scale));
+                    OnPropertyChanged(nameof(Scale));
                     break;
                 case TransformAction.Angle:
-                    RaisePropertyChanged(nameof(Angle));
+                    OnPropertyChanged(nameof(Angle));
                     break;
                 case TransformAction.Point:
-                    RaisePropertyChanged(nameof(Point));
+                    OnPropertyChanged(nameof(Point));
                     break;
                 case TransformAction.FlipHorizontal:
-                    RaisePropertyChanged(nameof(IsFlipHorizontal));
+                    OnPropertyChanged(nameof(IsFlipHorizontal));
                     break;
                 case TransformAction.FlipVertical:
-                    RaisePropertyChanged(nameof(IsFlipVertical));
+                    OnPropertyChanged(nameof(IsFlipVertical));
                     break;
             }
         }
@@ -91,36 +91,75 @@ namespace NeeView.PageFrames
         public void SetPoint(Point value, TimeSpan span, IEasingFunction? easeX, IEasingFunction? easeY)
         {
             _source?.SetPoint(value, span, easeX, easeY);
+
+            AdjustPosition(span);
         }
 
         public void SetAngle(double value, TimeSpan span)
         {
             _source?.SetAngle(value, span);
+
+            AdjustPosition(span);
         }
 
         public void SetFlipHorizontal(bool value, TimeSpan span)
         {
             _source?.SetFlipHorizontal(value, span);
+
+            AdjustPosition(span);
         }
 
         public void SetFlipVertical(bool value, TimeSpan span)
         {
             _source?.SetFlipVertical(value, span);
+
+            AdjustPosition(span);
         }
 
         public void SetScale(double value, TimeSpan span, TransformTrigger trigger = TransformTrigger.None)
         {
             _source?.SetScale(value, span, trigger);
+
+            AdjustPosition(span);
+        }
+
+        public void SetBaseScale(double value)
+        {
+            Config.Current.BookSetting.BaseScale = value;
+
+            AdjustPosition(TimeSpan.Zero);
         }
 
         public void SnapView()
         {
             _presenter.Stretch(false);
         }
+
+        /// <summary>
+        /// 必要であれば座標を補正する
+        /// </summary>
+        private void AdjustPosition(TimeSpan span)
+        {
+            if (Config.Current.Book.IsPanorama) return;
+            if (Config.Current.View.MovementConstraint < MovementConstraint.Snap) return;
+
+            var transform = GetDragTransform(false);
+            if (transform is null) return;
+
+            var p0 = Point;
+            var p1 = transform.GetSnapPoint(p0);
+            if (p0 != p1)
+            {
+                _source?.SetPoint(p1, span);
+            }
+        }
+
+        private DragTransform? GetDragTransform(bool isPointed)
+        {
+            var context = _presenter.CreateContentDragTransformContext(isPointed);
+            if (context is null) return null;
+            return new DragTransform(context);
+        }
+
     }
-
-
-
-
-
 }

@@ -1,7 +1,6 @@
 ﻿//#define LOCAL_DEBUG
 
 using NeeLaboratory.Generators;
-using NeeLaboratory.IO;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -40,10 +39,9 @@ namespace NeeView
             return path;
         }
 
-
         public static void Save(this PlaylistSource playlist, string path, bool overwrite, bool createDirectory)
         {
-            if (!overwrite && File.Exists(path))
+            if (!overwrite && FileIO.FileExists(path))
             {
                 throw new IOException($"Cannot overwrite: {path}");
             }
@@ -53,11 +51,11 @@ namespace NeeView
             {
                 Debug.WriteLine($"Save: {path}");
                 playlist.Format = PlaylistSource.FormatVersion;
-                var json = JsonSerializer.SerializeToUtf8Bytes(playlist, UserSettingTools.GetSerializerOptions());
+                var json = JsonSerializer.SerializeToUtf8Bytes(playlist, UserSettingTools.GetSerializeOptions());
 
                 var directory = Path.GetDirectoryName(path);
                 if (directory is null) throw new IOException("Directory must not be null.");
-                if (!Directory.Exists(directory))
+                if (!FileIO.DirectoryExists(directory))
                 {
                     if (createDirectory)
                     {
@@ -68,7 +66,8 @@ namespace NeeView
                         throw new IOException($"Directory does not exist: {directory}");
                     }
                 }
-                File.WriteAllBytes(path, json);
+
+                FileIO.WriteAllBytesDurable(path, json, null);
             }
             finally
             {
@@ -82,7 +81,7 @@ namespace NeeView
             try
             {
                 Debug.WriteLine($"Load: {path}");
-                var json = FileTools.ReadAllBytes(path, FileShare.Read);
+                var json = FileIO.ReadAllBytesShared(path);
                 return Deserialize(json);
             }
             finally
@@ -93,12 +92,12 @@ namespace NeeView
 
         private static PlaylistSource Deserialize(byte[] json)
         {
-            var fileHeader = JsonSerializer.Deserialize<PlaylistFileHeader>(json, UserSettingTools.GetSerializerOptions());
+            var fileHeader = JsonSerializer.Deserialize<PlaylistFileHeader>(json, UserSettingTools.GetDeserializeOptions());
 
 #pragma warning disable CS0612, CS0618 // 型またはメンバーが旧型式です
             if (fileHeader?.Format != null && fileHeader.Format.Name == PlaylistSourceV1.FormatVersion)
             {
-                var playlistV1 = JsonSerializer.Deserialize<PlaylistSourceV1>(json, UserSettingTools.GetSerializerOptions());
+                var playlistV1 = JsonSerializer.Deserialize<PlaylistSourceV1>(json, UserSettingTools.GetDeserializeOptions());
                 if (playlistV1 is null) throw new FormatException();
                 return playlistV1.ToPlaylist().Validate();
             }
@@ -106,7 +105,7 @@ namespace NeeView
 
             else
             {
-                var playlistSource = JsonSerializer.Deserialize<PlaylistSource>(json, UserSettingTools.GetSerializerOptions());
+                var playlistSource = JsonSerializer.Deserialize<PlaylistSource>(json, UserSettingTools.GetDeserializeOptions());
                 if (playlistSource is null) throw new FormatException();
                 return playlistSource.Validate();
             }

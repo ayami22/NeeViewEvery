@@ -1,58 +1,84 @@
-﻿using Microsoft.Expression.Media.Effects;
+﻿using Generator.Equals;
+using Microsoft.Expression.Media.Effects;
+using NeeLaboratory.ComponentModel;
 using NeeView.Windows.Property;
+using System;
 using System.ComponentModel;
+using System.Windows.Data;
 using System.Windows.Media.Effects;
 
 namespace NeeView.Effects
 {
-    public class BloomEffectUnit : EffectUnit
+    [Equatable(Explicit = true)]
+    public partial class BloomEffectUnit : EffectUnit
     {
-        private static readonly BloomEffect _effect = new();
-        public override Effect GetEffect() => _effect;
-
+        [DefaultEquality] private double _baseIntensity = 1.0;
+        [DefaultEquality] private double _baseSaturation = 1.0;
+        [DefaultEquality] private double _bloomIntensity = 1.25;
+        [DefaultEquality] private double _bloomSaturation = 1.0;
+        [DefaultEquality] private double _threshold = 0.25;
 
         [PropertyRange(0, 4)]
         [DefaultValue(1.0)]
         public double BaseIntensity
         {
-            get { return _effect.BaseIntensity; }
-            set { if (_effect.BaseIntensity != value) { _effect.BaseIntensity = value; RaiseEffectPropertyChanged(); } }
+            get => _baseIntensity;
+            set => SetProperty(ref _baseIntensity, AppMath.Round(value));
         }
 
         [PropertyRange(0, 4)]
         [DefaultValue(1.0)]
         public double BaseSaturation
         {
-            get { return _effect.BaseSaturation; }
-            set { if (_effect.BaseSaturation != value) { _effect.BaseSaturation = value; RaiseEffectPropertyChanged(); } }
+            get => _baseSaturation;
+            set => SetProperty(ref _baseSaturation, AppMath.Round(value));
         }
 
         [PropertyRange(0, 4)]
         [DefaultValue(1.25)]
         public double BloomIntensity
         {
-            get { return _effect.BloomIntensity; }
-            set { if (_effect.BloomIntensity != value) { _effect.BloomIntensity = value; RaiseEffectPropertyChanged(); } }
+            get => _bloomIntensity;
+            set => SetProperty(ref _bloomIntensity, AppMath.Round(value));
         }
 
         [PropertyRange(0, 4)]
         [DefaultValue(1.0)]
         public double BloomSaturation
         {
-            get { return _effect.BloomSaturation; }
-            set { if (_effect.BloomSaturation != value) { _effect.BloomSaturation = value; RaiseEffectPropertyChanged(); } }
+            get => _bloomSaturation;
+            set => SetProperty(ref _bloomSaturation, AppMath.Round(value));
         }
 
         [PropertyRange(0, 1.0)]
         [DefaultValue(0.25)]
         public double Threshold
         {
-            get { return _effect.Threshold; }
-            set
-            {
-                var a = value < 0.99 ? value : 0.99;
-                if (_effect.Threshold != a) { _effect.Threshold = a; RaiseEffectPropertyChanged(); }
-            }
+            get => _threshold;
+            set => SetProperty(ref _threshold, AppMath.Round(Math.Min(value, 1.0)));
+        }
+    }
+
+
+    public class BloomEffectAdapter : EffectAdapter
+    {
+        private readonly BloomEffect _effect = new();
+        private readonly BloomEffectUnit _source;
+
+        public override Effect Effect => _effect;
+        public override EffectUnit Source => _source;
+
+        public BloomEffectAdapter(BloomEffectUnit source)
+        {
+            _source = source;
+
+            BindingOperations.SetBinding(_effect, BloomEffect.BaseIntensityProperty, new Binding(nameof(BloomEffectUnit.BaseIntensity)) { Source = _source });
+            BindingOperations.SetBinding(_effect, BloomEffect.BaseSaturationProperty, new Binding(nameof(BloomEffectUnit.BaseSaturation)) { Source = _source });
+            BindingOperations.SetBinding(_effect, BloomEffect.BloomIntensityProperty, new Binding(nameof(BloomEffectUnit.BloomIntensity)) { Source = _source });
+            BindingOperations.SetBinding(_effect, BloomEffect.BloomSaturationProperty, new Binding(nameof(BloomEffectUnit.BloomSaturation)) { Source = _source });
+            BindingOperations.SetBinding(_effect, BloomEffect.ThresholdProperty, new Binding(nameof(BloomEffectUnit.Threshold)) { Source = _source });
+
+            _source.RaisePropertyChangedAll();
         }
     }
 }

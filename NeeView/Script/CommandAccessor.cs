@@ -1,4 +1,6 @@
-﻿using System;
+﻿//#define DEBUG_SHOWMESSAGE
+
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 
@@ -63,12 +65,20 @@ namespace NeeView
         public bool Execute(params object[] args)
         {
             var parameter = _command.CreateOverwriteCommandParameter(_patch, _accessDiagnostics);
-            var context = new CommandContext(parameter, args, CommandOption.None);
+            var commandArgs = new CommandArgs(args, CommandOption.None);
             return AppDispatcher.Invoke(() =>
             {
-                if (_command.CanExecute(this, context))
+                if (_command.CanExecute(this, parameter, commandArgs, false))
                 {
-                    _command.Execute(this, context);
+#if DEBUG && DEBUG_SHOWMESSAGE
+                    // 通知
+                    string message = _command.ExecuteMessage(this, parameter, commandArgs, false);
+                    if (!string.IsNullOrEmpty(message))
+                    {
+                        InfoMessage.Current.SetMessage(InfoMessageType.Command, message);
+                    }
+#endif
+                    _command.Execute(this, parameter, commandArgs, false);
                     return true;
                 }
                 else

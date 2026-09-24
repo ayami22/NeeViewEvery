@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using NeeView.Windows.Property;
 using System.Collections.Generic;
@@ -7,7 +8,7 @@ using System.Globalization;
 
 namespace NeeView.Setting
 {
-    public class CommandParameterViewModel : BindableBase
+    public class CommandParameterViewModel : ObservableObject
     {
         private readonly IReadOnlyDictionary<string, CommandElement> _commandMap;
         private readonly string _key;
@@ -27,7 +28,12 @@ namespace NeeView.Setting
                 this.Note = string.Format(CultureInfo.InvariantCulture, TextResources.GetString("CommandParameter.Share"), CommandTable.Current.GetElement(_key).Text);
             }
 
-            var defaultParameter = _commandElement.ParameterSource?.GetDefault();
+            if (_commandElement.ParameterSource is null || _commandElement.ParameterSource.Obsolete)
+            {
+                return;
+            }
+
+            var defaultParameter = _commandElement.ParameterSource.GetDefault();
             if (defaultParameter == null)
             {
                 return;
@@ -37,6 +43,20 @@ namespace NeeView.Setting
             if (parameter is not null)
             {
                 _propertyDocument = new PropertyDocument(parameter);
+
+                if (_commandElement is ScriptCommand)
+                {
+                    var argsParam = _propertyDocument.GetPropertyMember(nameof(ScriptCommandParameter.Argument));
+
+                    // ScriptCommand の @argsDescription 置き換え
+                    string? argsNode = _commandElement.ParameterSource.ArgsDescription;
+                    if (!string.IsNullOrEmpty(argsNode))
+                    {
+                        argsParam?.Tips = argsNode;
+                    }
+                }
+
+                _propertyDocument.SetVisualType<PropertyValue_Boolean>(PropertyVisualType.ToggleSwitch);
                 parameter.SubscribePropertyChanged(Parameter_PropertyChanged);
             }
         }
@@ -48,7 +68,7 @@ namespace NeeView.Setting
         public PropertyDocument? PropertyDocument
         {
             get { return _propertyDocument; }
-            set { if (_propertyDocument != value) { _propertyDocument = value; RaisePropertyChanged(); } }
+            set { SetProperty(ref _propertyDocument, value); }
         }
 
         public string? Note { get; private set; }
@@ -81,7 +101,7 @@ namespace NeeView.Setting
             if (_propertyDocument != null && defaultParameter != null)
             {
                 _propertyDocument.Set(defaultParameter);
-                RaisePropertyChanged(nameof(PropertyDocument));
+                OnPropertyChanged(nameof(PropertyDocument));
             }
         }
     }

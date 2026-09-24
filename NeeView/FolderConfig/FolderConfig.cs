@@ -27,7 +27,7 @@ namespace NeeView
         /// <summary>
         /// フォルダーのソート順
         /// </summary>
-        public FolderParameter.Memento? Parameter { get; set; }
+        public FolderParameterMemento? Parameter { get; set; }
 
         /// <summary>
         /// サムネイル設定
@@ -40,7 +40,7 @@ namespace NeeView
         /// <returns></returns>
         public bool IsDefault()
         {
-            return (Parameter is null || Parameter.IsDefault(Place))
+            return (Parameter is null || Parameter == FolderParameterMemento.Default)
                 && (Thumbs is null || Thumbs.Count == 0);
         }
 

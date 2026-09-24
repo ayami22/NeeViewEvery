@@ -84,6 +84,7 @@ namespace NeeView
                 command.TouchGesture = TouchGesture.Empty;
                 command.MouseGesture = MouseSequence.Empty;
             }
+            command.CreateDefaultMemento();
             return command;
         }
 
@@ -146,6 +147,8 @@ namespace NeeView
                     parameter.Argument = source.Args;
                     StoreDefaultArgs();
                 }
+
+                this.ParameterSource?.ArgsDescription = source.ArgsDescription;
             }
         }
 

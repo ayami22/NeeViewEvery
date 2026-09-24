@@ -1,8 +1,7 @@
-﻿using NeeLaboratory.Generators;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Threading;
 using NeeView.ComponentModel;
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,8 +10,7 @@ using System.Windows.Media;
 
 namespace NeeView
 {
-    [NotifyPropertyChanged]
-    public abstract partial class PageContent : IDataSource, IMemoryOwner, IMemoryElement, INotifyPropertyChanged, IDisposable
+    public abstract partial class PageContent : ObservableObject, IDataSource, IMemoryOwner, IMemoryElement, IDisposable
     {
         public static Size DefaultSize { get; } = new(480, 640);
 
@@ -20,18 +18,19 @@ namespace NeeView
         /// サイズ取得前のサイズ
         /// </summary>
         /// <reamerks>
-        /// 直前の選択ページのサイズが保持される。
+        /// 直前の選択ページのサイズが保持される。Task
         /// サイズ確定前のLoadingページのサイズになる。
         /// </reamerks>
         public static Size UndefinedSize { get; set; } = DefaultSize;
 
-        private readonly ArchiveEntry _archiveEntry;
+        private ArchiveEntry _archiveEntry;
         private PageDataSource? _pageDataSource;
         private readonly BookMemoryService? _bookMemoryService;
         public PageContentState _state;
         private readonly AsyncLock _asyncLock = new();
         private CancellationTokenSource? _cancellationTokenSource;
         private bool _disposedValue;
+        private bool _isArchiveEntryResolved;
 
         public PageContent(ArchiveEntry archiveEntry, BookMemoryService? bookMemoryService)
         {
@@ -39,8 +38,6 @@ namespace NeeView
             _bookMemoryService = bookMemoryService;
         }
 
-
-        public event PropertyChangedEventHandler? PropertyChanged;
 
         public event EventHandler? ContentChanged;
 
@@ -101,16 +98,16 @@ namespace NeeView
                 if (SetProperty(ref _pageDataSource, value))
                 {
                     Debug.Assert(_pageDataSource is not null);
-                    RaisePropertyChanged(nameof(Data));
-                    RaisePropertyChanged(nameof(DataSize));
-                    RaisePropertyChanged(nameof(ErrorMessage));
+                    OnPropertyChanged(nameof(Data));
+                    OnPropertyChanged(nameof(DataSize));
+                    OnPropertyChanged(nameof(ErrorMessage));
                     if (oldDataSource?.PictureInfo != _pageDataSource.PictureInfo)
                     {
-                        RaisePropertyChanged(nameof(PictureInfo));
+                        OnPropertyChanged(nameof(PictureInfo));
                     }
                     if (oldDataSource?.Size != _pageDataSource.Size || oldDataSource?.AspectSize != _pageDataSource.AspectSize)
                     {
-                        RaisePropertyChanged(nameof(Size));
+                        OnPropertyChanged(nameof(Size));
                         SizeChanged?.Invoke(this, EventArgs.Empty);
                     }
                 }
@@ -158,7 +155,7 @@ namespace NeeView
             };
         }
 
-        public async ValueTask<PageDataSource> LoadAsync(CancellationToken token)
+        public async Task<PageDataSource> LoadAsync(CancellationToken token)
         {
             if (_disposedValue) throw new ObjectDisposedException(this.GetType().FullName);
 
@@ -195,13 +192,19 @@ namespace NeeView
             }
         }
 
-        protected abstract ValueTask<PageSource> LoadSourceAsync(CancellationToken token);
+        protected abstract Task<PageSource> LoadSourceAsync(CancellationToken token);
 
-        public async ValueTask<PictureInfo?> LoadPictureInfoAsync(CancellationToken token)
+        public async Task<PictureInfo?> LoadPictureInfoAsync(CancellationToken token)
         {
-            if (PictureInfo is not null) return PictureInfo;
+            if (PictureInfo is not null)
+            {
+                return PictureInfo;
+            }
 
-            if (_disposedValue) return new PictureInfo(DefaultSize);
+            if (_disposedValue)
+            {
+                return new PictureInfo(DefaultSize);
+            }
 
             using (await _asyncLock.LockAsync(token))
             {
@@ -214,9 +217,9 @@ namespace NeeView
             }
         }
 
-        protected virtual async ValueTask<PictureInfo?> LoadPictureInfoCoreAsync(CancellationToken token)
+        protected virtual Task<PictureInfo?> LoadPictureInfoCoreAsync(CancellationToken token)
         {
-            return await Task.FromResult<PictureInfo?>(null);
+            return Task.FromResult<PictureInfo?>(null);
         }
 
         public virtual void Unload()
@@ -243,6 +246,41 @@ namespace NeeView
             }
 
             ContentChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// IsTemporary な ArchiveEntry を解決する
+        /// </summary>
+        /// <param name="token"></param>
+        /// <returns></returns>
+        public async Task<bool> ResolveArchiveEntryAsync(CancellationToken token)
+        {
+            if (_disposedValue) return false;
+
+            if (_isArchiveEntryResolved)
+            {
+                return false;
+            }
+
+            _isArchiveEntryResolved = true;
+
+            if (!_archiveEntry.IsTemporary)
+            {
+                return false;
+            }
+
+            var query = new QueryPath(_archiveEntry.SystemPath);
+            query = query.ResolvePath();
+            try
+            {
+                _archiveEntry = await ArchiveEntryUtility.CreateAsync(query.SimplePath, ArchiveHint.None, false, token);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"ArchiveContent.Entry: {ex.Message}");
+                return false;
+            }
         }
     }
 

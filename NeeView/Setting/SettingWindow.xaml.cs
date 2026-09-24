@@ -1,4 +1,5 @@
-﻿using NeeView.Native;
+﻿using NeeLaboratory.ComponentModel;
+using NeeView.Native;
 using NeeView.Windows;
 using System;
 using System.ComponentModel;
@@ -34,6 +35,7 @@ namespace NeeView.Setting
 
             DragDropHelper.AttachDragOverTerminator(this);
 
+            this.Loaded += SettingWindow_Loaded;
             this.Closing += SettingWindow_Closing;
             this.Closed += (s, e) => Current = null;
             this.KeyDown += SettingWindow_KeyDown;
@@ -41,7 +43,7 @@ namespace NeeView.Setting
             _vm = new SettingWindowViewModel(model);
             this.DataContext = _vm;
 
-            _vm.AddPropertyChanged(nameof(SettingWindowViewModel.CurrentPage), UpdateIndexTreeSelected);
+            _vm.SubscribePropertyChanged(nameof(SettingWindowViewModel.CurrentPage), UpdateIndexTreeSelected);
 
             // cancel rename triggers
             this.MouseLeftButtonDown += (s, e) => this.RenameManager.CloseAll();
@@ -63,6 +65,10 @@ namespace NeeView.Setting
             Close();
         }
 
+        private void SettingWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            _vm?.OnLoaded();
+        }
 
         private void SettingWindow_KeyDown(object? sender, KeyEventArgs e)
         {
@@ -73,17 +79,20 @@ namespace NeeView.Setting
             }
         }
 
-        private void SettingWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+        private void SettingWindow_Closing(object? sender, CancelEventArgs e)
         {
-            // 設定を閉じるとメインウィンドウが背後に隠れてしまう現象を抑制
-            MainWindow.Current?.Activate();
         }
 
         private void SettingWindow_Closed(object? sender, EventArgs e)
         {
+            // 設定を閉じるとメインウィンドウが背後に隠れてしまう現象を抑制
+            AppState.Current.ActivateMainWindow();
+
+            if (_vm is null) return;
+
             if (this.AllowSave)
             {
-                SaveDataSync.Current.SaveUserSetting(Config.Current.System.IsSyncUserSetting, true);
+                _vm.Save();
             }
         }
 

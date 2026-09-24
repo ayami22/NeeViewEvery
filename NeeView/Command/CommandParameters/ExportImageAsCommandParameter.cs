@@ -1,30 +1,40 @@
-﻿using NeeLaboratory;
-using NeeView;
+﻿using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
+using System;
+using System.Text.Json.Serialization;
 
 namespace NeeView
 {
     /// <summary>
-    /// ExportImageAs Command Parameter
+    /// ExportImageAs Command Parameter (Obsolete)
     /// </summary>
-    public class ExportImageAsCommandParameter : CommandParameter
+    [Equatable(Explicit = true)]
+    [WordNodeMember(IsEnabled = false)]
+    public partial class ExportImageAsCommandParameter : CommandParameter
     {
-        private string? _exportFolder;
-        private int _qualityLevel = 80;
-
+        [Obsolete("no used"), Alternative(null, 46, ScriptErrorLevel.Warning)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         [PropertyPath(FileDialogType = FileDialogType.Directory)]
+        [DefaultEquality]
         public string ExportFolder
         {
-            get => _exportFolder ?? "";
-            set => SetProperty(ref _exportFolder, value);
+            get => "";
+            set => ExportFolderLegacy = value;
         }
 
+        [Obsolete("no used"), Alternative(null, 46, ScriptErrorLevel.Warning)]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
         [PropertyRange(5, 100, TickFrequency = 5)]
+        [DefaultEquality]
         public int QualityLevel
         {
-            get => _qualityLevel;
-            set => SetProperty(ref _qualityLevel, value.Clamp(5, 100));
+            get => default;
+            set => QualityLevelLegacy = value;
         }
+
+        public string? ExportFolderLegacy { get; private set; }
+        public int QualityLevelLegacy { get; private set; }
+
     }
 }

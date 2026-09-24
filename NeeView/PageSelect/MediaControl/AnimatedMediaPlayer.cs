@@ -1,9 +1,8 @@
 ﻿using AnimatedImage.Wpf;
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory;
 using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Generators;
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
 using System.Windows;
@@ -14,9 +13,7 @@ using System.Windows.Media.Imaging;
 
 namespace NeeView
 {
-
-    [NotifyPropertyChanged]
-    public partial class AnimatedMediaPlayer : IOpenableMediaPlayer, IDisposable
+    public partial class AnimatedMediaPlayer : ObservableObject, IOpenableMediaPlayer, IDisposable
     {
         private readonly Image _image;
         private ImageAnimationController? _player;
@@ -25,7 +22,6 @@ namespace NeeView
         private bool _isEnabled = true;
         private bool _isRepeat = true;
         private bool _isPlaying;
-
 
 
         public AnimatedMediaPlayer()
@@ -40,12 +36,9 @@ namespace NeeView
         }
 
 
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-
         public event EventHandler? MediaEnded;
         public event EventHandler? MediaPlayed;
+        public event EventHandler? MediaEndOfStreamReached;
 
 #pragma warning disable CS0067
         public event EventHandler? MediaOpened;
@@ -90,10 +83,7 @@ namespace NeeView
             set
             {
                 if (_disposedValue) return;
-                if (SetProperty(ref _isRepeat, value))
-                {
-                    UpdateRepeat();
-                }
+                SetProperty(ref _isRepeat, value);
             }
         }
 
@@ -146,6 +136,9 @@ namespace NeeView
 
         public int PositionChangeInterval => 200;
         public int ScrubbingInterval => 0;
+
+        public int EndOfStreamCount { get; private set; }
+        public bool IsEndOfStreamCountEnabled => true;
 
         public bool IsDisposed => _disposedValue;
 
@@ -233,21 +226,31 @@ namespace NeeView
             UpdateRepeat();
 
             MediaPlayed?.Invoke(this, EventArgs.Empty);
-            RaisePropertyChanged("");
+            OnPropertyChanged("");
         }
 
         private void Image_Completed(object sender, RoutedEventArgs e)
         {
             if (_disposedValue) return;
 
-            MediaEnded?.Invoke(this, EventArgs.Empty);
+            EndOfStreamCount++;
+            MediaEndOfStreamReached?.Invoke(this, EventArgs.Empty);
+
+            if (_isRepeat)
+            {
+                SetPosition(0.0);
+            }
+            else
+            {
+                MediaEnded?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         private void Player_CurrentFrameChanged(object? sender, EventArgs e)
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(Position));
+            OnPropertyChanged(nameof(Position));
         }
 
         public void Play()
@@ -290,14 +293,9 @@ namespace NeeView
             if (_player is null) return;
 
             var frame = _player.CurrentFrame;
-            if (_isRepeat)
-            {
-                ImageBehavior.SetRepeatBehavior(_image, RepeatBehavior.Forever);
-            }
-            else
-            {
-                ImageBehavior.SetRepeatBehavior(_image, new RepeatBehavior(1));
-            }
+
+            ImageBehavior.SetRepeatBehavior(_image, new RepeatBehavior(1));
+
             if (IsValidFrame(frame))
             {
                 _player.GotoFrame(frame);

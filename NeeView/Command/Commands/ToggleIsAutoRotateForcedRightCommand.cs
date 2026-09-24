@@ -1,6 +1,4 @@
 ﻿using NeeView.Properties;
-using System;
-using System.Globalization;
 using System.Windows.Data;
 
 
@@ -12,16 +10,19 @@ namespace NeeView
         {
             this.Group = TextResources.GetString("CommandGroup.ViewManipulation");
             this.IsShowMessage = true;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(ViewPropertyControl.IsAutoRotateForcedRight)) { Source = MainViewComponent.Current.ViewPropertyControl };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return MainViewComponent.Current.ViewPropertyControl.GetAutoRotateForcedRight() ? TextResources.GetString("ToggleIsAutoRotateForcedRightCommand.Off") : TextResources.GetString("ToggleIsAutoRotateForcedRightCommand.On");
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewPropertyControl.GetAutoRotateForcedRight());
+            return GetStateExecuteMessage(state);
         }
 
         public override bool CanExecute(object? sender, CommandContext e)
@@ -32,14 +33,8 @@ namespace NeeView
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
-            {
-                MainViewComponent.Current.ViewPropertyControl.SetAutoRotateForcedRight(Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                MainViewComponent.Current.ViewPropertyControl.ToggleAutoRotateForcedRight();
-            }
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewPropertyControl.GetAutoRotateForcedRight());
+            MainViewComponent.Current.ViewPropertyControl.SetAutoRotateForcedRight(state);
         }
     }
 }

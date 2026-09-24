@@ -1,4 +1,5 @@
-﻿using NeeView.Windows;
+﻿using NeeLaboratory.ComponentModel;
+using NeeView.Windows;
 using System;
 using System.Diagnostics;
 using System.Windows;
@@ -44,7 +45,7 @@ namespace NeeView
             BookOperation.Current.BookChanging += BookOperation_BookChanging;
             BookOperation.Current.BookChanged += BookOperation_BookChanged;
 
-            Config.Current.MainView.AddPropertyChanged(nameof(MainViewConfig.IsFloating), (s, e) => Update(true));
+            Config.Current.MainView.SubscribePropertyChanged(nameof(MainViewConfig.IsFloating), (s, e) => Update(true));
 
             Config.Current.MainView.SubscribePropertyChanged(nameof(MainViewConfig.AlternativeContent), (s, e) => UpdateAlternativeContent());
 
@@ -61,10 +62,15 @@ namespace NeeView
         public Window? GetWindowContainingMainView() => System.Windows.Window.GetWindow(_mainView);
 
 
-        private void BookOperation_BookChanging(object? sender, BookChangingEventArgs e)
+        public void CancelMouseInput()
         {
             _mainView.MouseInput?.Cancel();
             _mainViewBay.MouseInput.Cancel();
+        }
+
+        private void BookOperation_BookChanging(object? sender, BookChangingEventArgs e)
+        {
+            CancelMouseInput();
         }
 
         private void BookOperation_BookChanged(object? sender, BookChangedEventArgs e)
@@ -249,6 +255,7 @@ namespace NeeView
             {
                 try
                 {
+                    Config.Current.MainView.LastState = _window.StoreWindowResumeState();
                     Config.Current.MainView.WindowPlacement = _window.StoreWindowPlacement();
                 }
                 catch (Exception ex)

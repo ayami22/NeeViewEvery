@@ -8,11 +8,12 @@ namespace NeeView
 {
     public class ExportImageSeveFileDialog
     {
-        public ExportImageSeveFileDialog(string? initialDirectory, string fileName, bool canSelectFormat)
+        public ExportImageSeveFileDialog(string? initialDirectory, string fileName, bool canSelectFormat, bool overwritePrompt)
         {
             InitialDirectory = initialDirectory;
             FileName = fileName;
             CanSelectFormat = canSelectFormat;
+            OverwritePrompt = overwritePrompt;
         }
 
 
@@ -22,26 +23,28 @@ namespace NeeView
 
         public bool CanSelectFormat { get; set; }
 
+        public bool OverwritePrompt { get; set; }
+
 
         public bool? ShowDialog(Window owner)
         {
             try
             {
-                var dialog = CreateSaveFileDialog(FileName, ValidateDirectoryPath(InitialDirectory), CanSelectFormat);
+                var dialog = CreateSaveFileDialog(FileName, ValidateDirectoryPath(InitialDirectory), CanSelectFormat, OverwritePrompt);
                 var result = dialog.ShowDialog(owner);
                 FileName = dialog.FileName;
                 return result;
             }
             catch (Exception ex)
             {
-                new MessageDialog($"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {ex.Message}", TextResources.GetString("ImageExportErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("ImageExportErrorDialog.Title"), $"{TextResources.GetString("ImageExportErrorDialog.Message")}\n{TextResources.GetString("Word.Cause")}: {ex.Message}").ShowDialog();
                 return false;
             }
         }
 
         private static string ValidateDirectoryPath(string? path)
         {
-            if (System.IO.Directory.Exists(path))
+            if (FileIO.DirectoryExists(path))
             {
                 return path;
             }
@@ -51,12 +54,12 @@ namespace NeeView
             }
         }
 
-        private static SaveFileDialog CreateSaveFileDialog(string filename, string directory, bool canSelectFormat)
+        private static SaveFileDialog CreateSaveFileDialog(string filename, string directory, bool canSelectFormat, bool overwritePrompt)
         {
             var dialog = new SaveFileDialog();
 
-            dialog.DefaultDirectory = directory;
-            dialog.OverwritePrompt = true;
+            dialog.InitialDirectory = directory;
+            dialog.OverwritePrompt = overwritePrompt;
 
             dialog.AddExtension = true;
 

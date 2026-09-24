@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeView.Collections.ObjectModel;
 using System;
@@ -19,7 +19,7 @@ namespace NeeView.Collections.Generic
     {
     }
 
-    public partial class TreeListNode<T> : BindableBase, IHasValue<T>, ITreeViewNode, IRenameable, IList<TreeListNode<T>>
+    public partial class TreeListNode<T> : ObservableObject, IHasValue<T>, ITreeViewNode, IRenameable, IList<TreeListNode<T>>
         where T : ITreeListNode
     {
         private TreeListNode<T>? _parent;
@@ -29,7 +29,7 @@ namespace NeeView.Collections.Generic
         private T _value;
 
         // NOTE: Enumerator をロックできるように旧式のロックオブジェクトを使用する
-        private readonly object _lock = new();
+        private static readonly object _lock = new();
 
 #if DEBUG
         private static int _serialCounter;
@@ -100,11 +100,14 @@ namespace NeeView.Collections.Generic
         {
             get
             {
-                return HierarchyReverse.Reverse();
+                lock (_lock)
+                {
+                    return HierarchyReverse.Reverse().ToList();
+                }
             }
         }
 
-        public IEnumerable<TreeListNode<T>> HierarchyReverse
+        private IEnumerable<TreeListNode<T>> HierarchyReverse
         {
             get
             {
@@ -142,7 +145,7 @@ namespace NeeView.Collections.Generic
                 if (!EqualityComparer<T>.Default.Equals(_value, value))
                 {
                     SetValue(value);
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -222,6 +225,39 @@ namespace NeeView.Collections.Generic
         {
             RoutedValuePropertyChanged?.Invoke(sender, e);
             _parent?.OnRoutedValuePropertyChanged(sender, e);
+        }
+
+        /// <summary>
+        /// lock 操作
+        /// </summary>
+        public void WithLock(Action<TreeListNode<T>> func)
+        {
+            lock (_lock)
+            {
+                func(this);
+            }
+        }
+
+        /// <summary>
+        /// lock 操作
+        /// </summary>
+        public TResult WithLock<TResult>(Func<TreeListNode<T>, TResult> func)
+        {
+            lock (_lock)
+            {
+                return func(this);
+            }
+        }
+
+        /// <summary>
+        /// Children のクローン
+        /// </summary>
+        public List<TreeListNode<T>> CloneChildren()
+        {
+            lock (_lock)
+            {
+                return _children.ToList();
+            }
         }
 
         /// <summary>
@@ -495,13 +531,7 @@ namespace NeeView.Collections.Generic
 
         public IEnumerator<TreeListNode<T>> GetEnumerator()
         {
-            lock (_lock)
-            {
-                foreach (var item in _children)
-                {
-                    yield return item;
-                }
-            }
+            return _children.GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
@@ -511,16 +541,13 @@ namespace NeeView.Collections.Generic
 
         public IEnumerable<TreeListNode<T>> WalkChildren()
         {
-            lock (_lock)
+            foreach (var child in _children)
             {
-                foreach (var child in _children)
-                {
-                    yield return child;
+                yield return child;
 
-                    foreach (var node in child.WalkChildren())
-                    {
-                        yield return node;
-                    }
+                foreach (var node in child.WalkChildren())
+                {
+                    yield return node;
                 }
             }
         }
@@ -535,9 +562,9 @@ namespace NeeView.Collections.Generic
             return Value is IRenameable renamable ? renamable.CanRename() : false;
         }
 
-        public ValueTask<bool> RenameAsync(string name)
+        public async Task<bool> RenameAsync(string name)
         {
-            return Value is IRenameable renamable ? renamable.RenameAsync(name) : ValueTask.FromResult(false);
+            return Value is IRenameable renamable ? await renamable.RenameAsync(name) : false;
         }
 
         public bool Equals(TreeListNode<T> other)

@@ -1,5 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Generators;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.Collections.Generic;
 using System;
 using System.ComponentModel;
@@ -11,8 +11,7 @@ using System.Windows.Media;
 
 namespace NeeView
 {
-    [NotifyPropertyChanged]
-    public partial class DefaultMediaPlayer : IDisposable, INotifyPropertyChanged, IOpenableMediaPlayer
+    public partial class DefaultMediaPlayer : ObservableObject, IDisposable, IOpenableMediaPlayer
     {
         private static readonly ObjectPool<MediaPlayer> _mediaPlayerPool = new();
 
@@ -48,13 +47,13 @@ namespace NeeView
         }
 
 
-        public event PropertyChangedEventHandler? PropertyChanged;
-
         public event EventHandler? MediaPlayed;
 
         public event EventHandler<ExceptionEventArgs>? MediaFailed;
 
         public event EventHandler? MediaEnded;
+
+        public event EventHandler? MediaEndOfStreamReached;
 
         public event EventHandler? MediaOpened
         {
@@ -128,7 +127,7 @@ namespace NeeView
                 if (_player.SpeedRatio != value)
                 {
                     _player.SpeedRatio = value;
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -175,6 +174,9 @@ namespace NeeView
         public int PositionChangeInterval => 500;
         public int ScrubbingInterval => 500;
 
+        public int EndOfStreamCount { get; private set; }
+        public bool IsEndOfStreamCountEnabled => true;
+        
         public bool IsDisposed => _disposedValue;
 
 
@@ -292,9 +294,9 @@ namespace NeeView
             UpdatePlayed();
             UpdateMuted();
 
-            RaisePropertyChanged(nameof(HasVideo));
-            RaisePropertyChanged(nameof(HasAudio));
-            RaisePropertyChanged(nameof(Duration));
+            OnPropertyChanged(nameof(HasVideo));
+            OnPropertyChanged(nameof(HasAudio));
+            OnPropertyChanged(nameof(Duration));
 
             MediaPlayed?.Invoke(this, EventArgs.Empty);
         }
@@ -303,15 +305,18 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            RaisePropertyChanged(nameof(HasVideo));
-            RaisePropertyChanged(nameof(HasAudio));
-            RaisePropertyChanged(nameof(Duration));
+            OnPropertyChanged(nameof(HasVideo));
+            OnPropertyChanged(nameof(HasAudio));
+            OnPropertyChanged(nameof(Duration));
             DelayAction(OnStarted, _startDelay);
         }
 
         private void Player_MediaEnded(object? sender, EventArgs e)
         {
             if (_disposedValue) return;
+
+            EndOfStreamCount++;
+            MediaEndOfStreamReached?.Invoke(this, EventArgs.Empty);
 
             if (_isRepeat)
             {

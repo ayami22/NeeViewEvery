@@ -1,9 +1,11 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class ImageConfig : BindableBase
+    [Equatable(IgnoreInheritedMembers = true)]
+    public partial class ImageConfig : ObservableObject
     {
         private bool _isMediaRepeat = true;
 
@@ -21,8 +23,5 @@ namespace NeeView
             get { return _isMediaRepeat; }
             set { SetProperty(ref _isMediaRepeat, value); }
         }
-
-
     }
-
 }

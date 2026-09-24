@@ -83,14 +83,14 @@ namespace NeeView
             var path = Config.Current.Script.ScriptFolder;
             if (string.IsNullOrEmpty(path))
             {
-                new MessageDialog(TextResources.GetString("OpenScriptsFolderErrorDialog.FolderIsNotSet"), TextResources.GetString("OpenScriptsFolderErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("OpenScriptsFolderErrorDialog.Title"), TextResources.GetString("OpenScriptsFolderErrorDialog.FolderIsNotSet")).ShowDialog();
                 return;
             }
 
             try
             {
                 var directory = new DirectoryInfo(path);
-                if (!directory.Exists)
+                if (!FileIO.Exists(directory))
                 {
                     directory.Create();
                     ResourceTools.ExportFileFromResource(System.IO.Path.Combine(directory.FullName, "Sample.nvjs"), "/Resources/Scripts/Sample.nvjs");
@@ -100,7 +100,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog(ex.Message, TextResources.GetString("OpenScriptsFolderErrorDialog.Title")).ShowDialog();
+                new MessageDialog(TextResources.GetString("OpenScriptsFolderErrorDialog.Title"), ex.Message).ShowDialog();
             }
         }
 
@@ -123,6 +123,11 @@ namespace NeeView
             var commands = _sourceMap.Values
                 .Select(e => new ScriptCommand(e.Path, _sourceMap))
                 .ToList();
+
+            foreach (var command in commands)
+            {
+                command.CreateDefaultMemento();
+            }
 
             _commandTable.SetScriptCommands(commands, isReplace);
             return true;

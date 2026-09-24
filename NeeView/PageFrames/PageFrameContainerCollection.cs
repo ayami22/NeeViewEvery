@@ -133,6 +133,28 @@ namespace NeeView.PageFrames
         public PageFrameContainer LastTerminate => _lastTerminateNode.Value;
 
 
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!_disposedValue)
+            {
+                if (disposing)
+                {
+                    foreach (var container in _containers)
+                    {
+                        container.Dispose();
+                    }
+                }
+                _disposedValue = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
+        }
+
+
         public IEnumerator<PageFrameContainer> GetEnumerator()
         {
             return ((IEnumerable<PageFrameContainer>)_containers).GetEnumerator();
@@ -228,6 +250,7 @@ namespace NeeView.PageFrames
             var comparer = new PointToContainerDistanceComparer(orientation, point);
 
             return CollectNode<PageFrameContent>()
+                .Where(e => e.Value.IsHitTestVisible)
                 .MinBy(e => e.Value, comparer);
         }
 
@@ -326,6 +349,17 @@ namespace NeeView.PageFrames
         {
             Debug.Assert(node.Value.Content is PageFrameContent);
             var pos = node.Value.FrameRange.Top(direction.ToSign());
+
+            // 分割ページがトリミングなどのサイズ変更により分割できなくなった場合の補正
+            if (node.Value.FrameRange.PartSize == 1 && node.Value.Content is PageFrameContent pageFrameContent)
+            {
+                var page = pageFrameContent.PageFrame.Elements.FirstOrDefault()?.Page;
+                if (page is not null && !_context.IsDividePage(page))
+                {
+                    pos = new PagePosition(pos.Index, direction == LinkedListDirection.Previous ? 1 : 0);
+                }
+            }
+
             var frame = _frameFactory.CreatePageFrame(pos, direction.ToSign());
 
             // NOTE: ページ検索で現在表示されているページそのものが無くなった場合に null になることがある。この場合は処理を行わない
@@ -562,27 +596,31 @@ namespace NeeView.PageFrames
                 : node.Value.Identifier < Anchor.Container.Identifier ? LinkedListDirection.Previous : LinkedListDirection.Next;
         }
 
-        protected virtual void Dispose(bool disposing)
+        public void ResetFade()
         {
-            if (!_disposedValue)
+            var containers = Collect<PageFrameContent>().ToList();
+
+            foreach (var element in containers)
             {
-                if (disposing)
-                {
-                    foreach (var container in _containers)
-                    {
-                        container.Dispose();
-                    }
-                }
-                _disposedValue = true;
+                element.ResetFade();
             }
         }
 
-        public void Dispose()
+        public void Fade(LinkedListNode<PageFrameContainer> node)
         {
-            Dispose(disposing: true);
-            GC.SuppressFinalize(this);
+            var containers = Collect<PageFrameContent>().ToList();
+
+            foreach (var element in containers)
+            {
+                if (element == node.Value)
+                {
+                    element.FadeIn(_context.PageChangeDuration);
+                }
+                else
+                {
+                    element.FadeOut(_context.PageChangeDuration);
+                }
+            }
         }
     }
-
-
 }

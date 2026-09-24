@@ -3,7 +3,6 @@
 using NeeLaboratory.Generators;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 namespace NeeView
@@ -26,7 +25,7 @@ namespace NeeView
 
         public static PlaylistSourceEditor? Create(string path)
         {
-            if (File.Exists(path))
+            if (FileIO.FileExists(path))
             {
                 var playlist = PlaylistSourceTools.Load(path);
                 return new PlaylistSourceEditor(path, playlist);
@@ -48,7 +47,10 @@ namespace NeeView
             if (!_isDirty) return;
             _isDirty = false;
 
-            PlaylistSourceTools.Save(_playlist, _path, true, false);
+            using (ProcessLock.Lock())
+            {
+                PlaylistSourceTools.Save(_playlist, _path, true, false);
+            }
         }
 
         public bool RenamePathRecursive(string src, string dst)
@@ -106,11 +108,11 @@ namespace NeeView
         /// <returns></returns>
         public string? Rename(PlaylistSourceItem item, string newName)
         {
-            if (item.Name == newName) return null; 
+            if (item.Name == newName) return null;
 
             var target = _playlist.Items.FirstOrDefault(e => e == item);
             if (target == null) return null;
-            
+
             target.Name = newName;
             _isDirty = true;
             return target.Name;

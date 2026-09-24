@@ -1,31 +1,27 @@
-﻿using NeeLaboratory.Generators;
-using NeeLaboratory.Windows.Input;
-using System.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NeeView.Windows;
 using System.Windows.Media.Imaging;
 
 namespace NeeView
 {
-    [NotifyPropertyChanged]
-    public partial class FileAssociationAccessor : INotifyPropertyChanged, IFileAssociation
+    public partial class FileAssociationAccessor : ObservableObject, IFileAssociation
     {
         private readonly FileAssociation _source;
         private readonly FileAssociationIconBitmapCache _cache;
         private bool _isEnabled;
         private FileAssociationIcon _icon;
+        private IHasWindowHandle _window;
 
 
-        public FileAssociationAccessor(FileAssociation source, FileAssociationIconBitmapCache cache)
+        public FileAssociationAccessor(FileAssociation source, FileAssociationIconBitmapCache cache, IHasWindowHandle window)
         {
             _source = source;
             _cache = cache;
             _isEnabled = _source.IsEnabled;
             _icon = _source.Icon;
-
-            ChangeIconCommand = new RelayCommand(ChangeIconCommand_Execute);
+            _window = window;
         }
-
-
-        public event PropertyChangedEventHandler? PropertyChanged;
 
 
         public bool IsEnabled
@@ -52,7 +48,7 @@ namespace NeeView
             {
                 if (SetProperty(ref _icon, value))
                 {
-                    RaisePropertyChanged(nameof(BitmapSource));
+                    OnPropertyChanged(nameof(BitmapSource));
                 }
             }
         }
@@ -63,12 +59,10 @@ namespace NeeView
         }
 
 
-        public RelayCommand ChangeIconCommand { get; }
-
-
-        private void ChangeIconCommand_Execute()
+        [RelayCommand]
+        private void ChangeIcon()
         {
-            var icon = FileAssociationTools.ShowIconDialog(Icon);
+            var icon = FileAssociationTools.ShowIconDialog(_window.GetWindowHandle(), Icon);
             if (icon is not null)
             {
                 Icon = icon;

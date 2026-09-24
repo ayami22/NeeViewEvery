@@ -1,9 +1,11 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,7 +19,7 @@ namespace NeeView
     /// Jpegで保持し、必要に応じてBitmapSourceを生成
     /// </summary>
     [LocalDebug]
-    public partial class Thumbnail : BindableBase, IThumbnail, IDisposable
+    public partial class Thumbnail : ObservableObject, IThumbnail, IDisposable
     {
         /// <summary>
         /// 開発用：キャッシュ読み込み無効
@@ -62,38 +64,7 @@ namespace NeeView
 
         public Thumbnail(ArchiveEntry entry)
         {
-            // NOTE: シンボリックリンクはターゲットのファイル情報を使う。パスはそのまま。
-            // NOTE: ディレクトリは更新日をサイズとする
-            try
-            {
-                var linkTarget = entry.ResolveLinkTarget();
-                if (linkTarget is not null)
-                {
-                    if (linkTarget.Exists)
-                    {
-                        var path = entry.TargetPath;
-                        var length = linkTarget.Attributes.HasFlag(FileAttributes.Directory) ? linkTarget.GetSafeLastWriteTime().ToBinary() : (linkTarget as FileInfo)?.Length ?? 0;
-                        var ghash = Config.Current.Thumbnail.GetThumbnailImageGenerateHash();
-                        _header = new ThumbnailCacheHeader(path, length, null, ghash);
-                    }
-                    else
-                    {
-                        _header = ThumbnailCacheHeader.None;
-                    }
-                }
-                else
-                {
-                    var path = entry.TargetPath;
-                    var length = entry.IsDirectory ? entry.LastWriteTime.ToBinary() : entry.Length;
-                    var ghash = Config.Current.Thumbnail.GetThumbnailImageGenerateHash();
-                    _header = new ThumbnailCacheHeader(path, length, null, ghash);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine(ex.Message);
-                _header = ThumbnailCacheHeader.None;
-            }
+            SetHeader(entry);
         }
 
 
@@ -142,15 +113,15 @@ namespace NeeView
                     _image = value;
                     _imageSource = null;
                     LocalWriteLine($"Image={_image is not null}");
-                    RaisePropertyChanged();
-                    RaisePropertyChanged(nameof(IsValid));
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsValid));
                     if (_image != null)
                     {
                         Touched?.Invoke(this, EventArgs.Empty);
-                        RaisePropertyChanged(nameof(ImageSource));
-                        RaisePropertyChanged(nameof(IsUniqueImage));
-                        RaisePropertyChanged(nameof(IsNormalImage));
-                        RaisePropertyChanged(nameof(Background));
+                        OnPropertyChanged(nameof(ImageSource));
+                        OnPropertyChanged(nameof(IsUniqueImage));
+                        OnPropertyChanged(nameof(IsNormalImage));
+                        OnPropertyChanged(nameof(Background));
                     }
                 }
             }
@@ -215,6 +186,49 @@ namespace NeeView
         }
 
 
+        [MemberNotNull(nameof(_header))]
+        public void SetHeader(ArchiveEntry entry)
+        {
+            if (entry.IsTemporary)
+            {
+                _header = ThumbnailCacheHeader.None;
+                return;
+            }
+
+            // NOTE: シンボリックリンクはターゲットのファイル情報を使う。パスはそのまま。
+            // NOTE: ディレクトリは更新日をサイズとする
+            try
+            {
+                var linkTarget = entry.ResolveLinkTarget();
+                if (linkTarget is not null)
+                {
+                    if (FileIO.Exists(linkTarget))
+                    {
+                        var path = entry.TargetPath;
+                        var length = linkTarget.Attributes.HasFlag(FileAttributes.Directory) ? linkTarget.GetSafeLastWriteTime().ToBinary() : (linkTarget as FileInfo)?.Length ?? 0;
+                        var ghash = Config.Current.Thumbnail.GetThumbnailImageGenerateHash();
+                        _header = new ThumbnailCacheHeader(path, length, null, ghash);
+                    }
+                    else
+                    {
+                        _header = ThumbnailCacheHeader.None;
+                    }
+                }
+                else
+                {
+                    var path = entry.TargetPath;
+                    var length = entry.IsDirectory ? entry.LastWriteTime.ToBinary() : entry.Length;
+                    var ghash = Config.Current.Thumbnail.GetThumbnailImageGenerateHash();
+                    _header = new ThumbnailCacheHeader(path, length, null, ghash);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex.Message);
+                _header = ThumbnailCacheHeader.None;
+            }
+        }
+
         private void LoadImageSourceAsync()
         {
             if (_imageSource is not null) return;
@@ -233,13 +247,10 @@ namespace NeeView
                     var imageSource = CreateImageSource(image);
                     if (imageSource is not null)
                     {
-                        lock (_lock)
-                        {
-                            _imageSource = imageSource;
-                            ThumbnailLifetimeManagement.Current.Add(this);
-                        }
+                        _imageSource = imageSource;
+                        ThumbnailLifetimeManagement.Current.Add(this);
                         LocalWriteLine("Create ImageSourceAsync done.");
-                        RaisePropertyChanged(nameof(ImageSource));
+                        OnPropertyChanged(nameof(ImageSource));
                     }
                     else
                     {
@@ -269,7 +280,7 @@ namespace NeeView
         /// <summary>
         /// キャッシュを使用してサムネイル生成を試みる
         /// </summary>
-        public async ValueTask InitializeFromCacheAsync(CancellationToken token)
+        public async Task InitializeFromCacheAsync(CancellationToken token)
         {
             if (_disposedValue) return;
             if (IsValid || !IsCacheEnabled) return;
@@ -300,7 +311,7 @@ namespace NeeView
             _imageSource = thumbnail._imageSource;
             if (_imageSource is not null)
             {
-                RaisePropertyChanged(nameof(ImageSource));
+                OnPropertyChanged(nameof(ImageSource));
             }
 
             IsCacheReadEnabled = true;
@@ -510,7 +521,7 @@ namespace NeeView
                 {
                     _image = null;
                     Touched = null;
-                    ResetPropertyChanged();
+                    this.ClearObservableEvents();
                 }
 
                 _disposedValue = true;

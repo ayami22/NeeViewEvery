@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
 using System;
@@ -6,23 +7,24 @@ using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class AutoHideConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class AutoHideConfig : ObservableObject
     {
-        private double _autoHideDelayTime = 1.0;
-        private double _autoHideDelayVisibleTime = 0.0;
-        private AutoHideFocusLockMode _autoHideFocusLockMode = AutoHideFocusLockMode.LogicalTextBoxFocusLock;
-        private bool _isAutoHideKeyDownDelay = true;
-        private double _autoHideHitTestHorizontalMargin = 32.0;
-        private double _autoHideHitTestVerticalMargin = 32.0;
-        private AutoHideConflictMode _autoHideConflictTopMargin = AutoHideConflictMode.AllowPixel;
-        private AutoHideConflictMode _autoHideConflictBottomMargin = AutoHideConflictMode.Allow;
+        [DefaultEquality] private double _autoHideDelayTime = 1.0;
+        [DefaultEquality] private double _autoHideDelayVisibleTime = 0.0;
+        [DefaultEquality] private AutoHideFocusLockMode _autoHideFocusLockMode = AutoHideFocusLockMode.LogicalTextBoxFocusLock;
+        [DefaultEquality] private bool _isAutoHideKeyDownDelay = true;
+        [DefaultEquality] private double _autoHideHitTestHorizontalMargin = 32.0;
+        [DefaultEquality] private double _autoHideHitTestVerticalMargin = 32.0;
+        [DefaultEquality] private AutoHideConflictMode _autoHideConflictTopMargin = AutoHideConflictMode.AllowPixel;
+        [DefaultEquality] private AutoHideConflictMode _autoHideConflictBottomMargin = AutoHideConflictMode.Allow;
 
         // パネルやメニューが自動的に消えるまでの時間(秒)
         [PropertyMember(HasDecimalPoint = true)]
         public double AutoHideDelayTime
         {
             get { return _autoHideDelayTime; }
-            set { SetProperty(ref _autoHideDelayTime, value); }
+            set { SetProperty(ref _autoHideDelayTime, AppMath.Round(value)); }
         }
 
         // パネルやメニューが自動的に消えるまでの時間(秒)
@@ -30,7 +32,7 @@ namespace NeeView
         public double AutoHideDelayVisibleTime
         {
             get { return _autoHideDelayVisibleTime; }
-            set { SetProperty(ref _autoHideDelayVisibleTime, value); }
+            set { SetProperty(ref _autoHideDelayVisibleTime, AppMath.Round(value)); }
         }
 
         // パネル自動非表示のフォーカス挙動モード
@@ -54,7 +56,7 @@ namespace NeeView
         public double AutoHideHitTestHorizontalMargin
         {
             get { return _autoHideHitTestHorizontalMargin; }
-            set { SetProperty(ref _autoHideHitTestHorizontalMargin, value); }
+            set { SetProperty(ref _autoHideHitTestHorizontalMargin, AppMath.Round(value)); }
         }
 
         // パネル自動非表示の表示判定マージン(垂直方向)
@@ -62,7 +64,7 @@ namespace NeeView
         public double AutoHideHitTestVerticalMargin
         {
             get { return _autoHideHitTestVerticalMargin; }
-            set { SetProperty(ref _autoHideHitTestVerticalMargin, value); }
+            set { SetProperty(ref _autoHideHitTestVerticalMargin, AppMath.Round(value)); }
         }
 
 

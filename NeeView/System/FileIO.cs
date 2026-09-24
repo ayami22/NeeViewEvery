@@ -1,18 +1,19 @@
 ﻿using NeeLaboratory.Linq;
-using NeeView.Interop;
 using NeeView.IO;
 using NeeView.Properties;
 using NeeView.Windows;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Win32;
 
 // TODO: UI要素の除外
 
@@ -49,9 +50,47 @@ namespace NeeView
         /// <summary>
         /// ファイルかディレクトリの存在チェック
         /// </summary>
-        public static bool ExistsPath(string path)
+        public static bool EntryExists([NotNullWhen(true)] string? path)
         {
-            return File.Exists(path) || Directory.Exists(path);
+            return FileExists(path) || DirectoryExists(path);
+        }
+
+        public static bool FileExists([NotNullWhen(true)] string? path)
+        {
+            using var scope = new SystemLockMonitor();
+            return File.Exists(path);
+        }
+
+        public static bool DirectoryExists([NotNullWhen(true)] string? path)
+        {
+            using var scope = new SystemLockMonitor();
+            return Directory.Exists(path);
+        }
+
+        public static bool Exists([NotNullWhen(true)] FileSystemInfo? info)
+        {
+            if (info is null) return false;
+
+            using var scope = new SystemLockMonitor();
+            return info.Exists;
+        }
+
+        public static FileAttributes GetAttributes(string path)
+        {
+            using var scope = new SystemLockMonitor();
+            return File.GetAttributes(path);
+        }
+
+        public static DateTime GetLastWriteTime(string path)
+        {
+            using var scope = new SystemLockMonitor();
+            return File.GetLastWriteTime(path);
+        }
+
+        public static FileStream Open(string path, FileMode mode, FileAccess access, FileShare share)
+        {
+            using var scope = new SystemLockMonitor();
+            return File.Open(path, mode, access, share);
         }
 
         /// <summary>
@@ -62,7 +101,7 @@ namespace NeeView
         public static FileSystemInfo CreateFileSystemInfo(string path)
         {
             var directoryInfo = new DirectoryInfo(path);
-            if (directoryInfo.Exists) return directoryInfo;
+            if (FileIO.Exists(directoryInfo)) return directoryInfo;
             else return new FileInfo(path);
         }
 
@@ -74,7 +113,7 @@ namespace NeeView
         /// <exception cref="IOException"></exception>
         public static void CheckOverwrite(string path, bool isOverwrite)
         {
-            if (!isOverwrite && File.Exists(path)) throw new IOException($"File already exists: {path}");
+            if (!isOverwrite && FileExists(path)) throw new IOException($"File already exists: {path}");
         }
 
         /// <summary>
@@ -85,7 +124,7 @@ namespace NeeView
         /// <exception cref="IOException"></exception>
         public static void ReadyOverwrite(string path, bool isOverwrite)
         {
-            if (File.Exists(path))
+            if (FileExists(path))
             {
                 if (isOverwrite)
                 {
@@ -123,7 +162,7 @@ namespace NeeView
             // フルパス
             source = Path.GetFullPath(source);
 
-            if (FileIO.ExistsPath(source))
+            if (EntryExists(source))
             {
                 // 大文字・小文字をファイルシステム情報にあわせる
                 var path = GetLongPathName(source);
@@ -138,7 +177,7 @@ namespace NeeView
                 foreach (var part in parts)
                 {
                     path = LoosePath.Combine(path, part);
-                    if (File.Exists(path))
+                    if (FileExists(path))
                     {
                         path = GetLongPathName(path);
                         path = LoosePath.Combine(path, source[path.Length..]);
@@ -159,46 +198,40 @@ namespace NeeView
         {
             if (string.IsNullOrEmpty(source)) return "";
 
-            var longPath = new StringBuilder(1024); // 上限は1024文字
-            if (0 == NativeMethods.GetLongPathName(source, longPath, longPath.Capacity))
+            var buffer = ArrayPool<char>.Shared.Rent(1024); // 上限は1024文字
+            try
             {
-                return source;
+                Span<char> longPath = buffer;
+                var length = PInvoke.GetLongPathName(source, longPath);
+                if (length == 0 || length > longPath.Length)
+                {
+                    return source;
+                }
+                return longPath[..(int)length].ToString();
             }
-            return longPath.ToString();
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer);
+            }
         }
 
         /// <summary>
         /// パスの衝突を連番をつけて回避
         /// </summary>
-        public static string CreateUniquePath(string source)
+        public static string CreateUniquePath(string path)
         {
-            if (!ExistsPath(source))
+            if (FileExists(path))
             {
-                return source;
+                return LoosePath.CreateUniquePath(path, true, EntryExists);
             }
-
-            var path = source;
-
-            bool isFile = File.Exists(path);
-            var directory = Path.GetDirectoryName(path) ?? throw new InvalidOperationException("Cannot get parent directory");
-            var filename = isFile ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path);
-            var extension = isFile ? Path.GetExtension(path) : "";
-            int count = 1;
-
-            var match = _fileNumberRegex.Match(filename);
-            if (match.Success)
+            else if (DirectoryExists(path))
             {
-                filename = match.Groups[1].Value.Trim();
-                count = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+                return LoosePath.CreateUniquePath(path, false, EntryExists);
             }
-
-            do
+            else
             {
-                path = Path.Combine(directory, $"{filename} ({++count}){extension}");
+                return path;
             }
-            while (ExistsPath(path));
-
-            return path;
         }
 
         /// <summary>
@@ -263,7 +296,7 @@ namespace NeeView
         /// <param name="token"></param>
         /// <returns></returns>
         /// <exception cref="TimeoutException"></exception>
-        public static async ValueTask WaitFileReadableAsync(FileInfo file, TimeSpan timeout, CancellationToken token)
+        public static async Task WaitFileReadableAsync(FileInfo file, TimeSpan timeout, CancellationToken token)
         {
             var time = new TimeSpan();
             var interval = TimeSpan.FromMilliseconds(500);
@@ -284,7 +317,7 @@ namespace NeeView
         {
             var directoryPath = LoosePath.TrimDirectoryEnd(path);
             var dir = new DirectoryInfo(LoosePath.TrimDirectoryEnd(directoryPath));
-            if (!dir.Exists)
+            if (!FileIO.Exists(dir))
             {
                 dir.Create();
             }
@@ -299,12 +332,12 @@ namespace NeeView
         /// </remarks>
         /// <param name="path"></param>
         /// <returns></returns>
-        private static async ValueTask<CloseBookResult> CloseBookAsync(string path)
+        private static async Task<CloseBookResult> CloseBookAsync(string path)
         {
             return await CloseBookAsync([path]);
         }
 
-        private static async ValueTask<CloseBookResult> CloseBookAsync(IEnumerable<string> paths)
+        private static async Task<CloseBookResult> CloseBookAsync(IEnumerable<string> paths)
         {
             // 開いている本であるならば閉じる
             var result = await BookHubTools.CloseBookAsync(paths);
@@ -374,6 +407,127 @@ namespace NeeView
         }
 
         /// <summary>
+        /// OpenRead Shared
+        /// </summary>
+        /// <remarks>
+        /// 既定で FileShare.Delete 属性を付加している。これにより他プロセスでの削除がロックされないことを期待できる
+        /// </remarks>
+        /// <param name="path"></param>
+        /// <param name="share"></param>
+        /// <returns></returns>
+        public static FileStream OpenReadShared(string path, FileShare share = FileShare.Read | FileShare.Delete)
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, share);
+        }
+
+        /// <summary>
+        /// ReadOllBytes Shared
+        /// </summary>
+        /// <remarks>
+        /// 既定で FileShare.Delete 属性を付加している。これにより他プロセスでの削除がロックされないことを期待できる
+        /// </remarks>
+        /// <param name="path"></param>
+        /// <param name="share"></param>
+        /// <returns></returns>
+        public static byte[] ReadAllBytesShared(string path, FileShare share = FileShare.Read | FileShare.Delete)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, share);
+            var bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
+
+        /// <summary>
+        /// WriteAllBytes (FlushToDisk)
+        /// </summary>
+        /// <param name="path"></param>
+        /// <param name="bytes"></param>
+        /// <param name="share"></param>
+        public static void WriteAllBytesFlushed(string path, byte[] bytes, FileShare share = FileShare.Read)
+        {
+            using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, share, bufferSize: 4096, FileOptions.WriteThrough);
+            fs.Write(bytes);
+            fs.Flush(true);
+        }
+
+        /// <summary>
+        /// WriteAllBytes + Replace
+        /// </summary>
+        /// <remarls>
+        /// 設定ファイル用。
+        /// データ保存の確実性を高めるのとファイルロック例外回避が目的。
+        /// </remarls>
+        /// <param name="path"></param>
+        /// <param name="bytes"></param>
+        /// <param name="backupFileName"></param>
+        public static void WriteAllBytesDurable(string path, byte[] bytes, string? backupFileName)
+        {
+            var temp = Temporary.CreateWorkFileName(path);
+            try
+            {
+                WriteAllBytesFlushed(temp, bytes, FileShare.None);
+                Replace(temp, path, backupFileName, retryCount: 10, retryIntervalMillisecond: 100);
+            }
+            catch
+            {
+                File.Delete(temp);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// ファイルを置き換える
+        /// </summary>
+        /// <remarks>
+        /// 標準の Replace だとファイルロックの影響を受けやすいので、atomic write で置き換えている。
+        /// リトライ処理を追加することでさらに堅牢にしている。
+        /// </remarks>
+        /// <param name="sourceFileName">元ファイル名</param>
+        /// <param name="destinationFileName">置き換えファイル名</param>
+        /// <param name="destinationBackupFileName">バックアップファイル名</param>
+        public static void Replace(string sourceFileName, string destinationFileName, string? destinationBackupFileName)
+        {
+            Replace(sourceFileName, destinationFileName, destinationBackupFileName, retryCount: 10, retryIntervalMillisecond: 100);
+        }
+
+        /// <summary>
+        /// ファイルを置き換える
+        /// </summary>
+        /// <remarks>
+        /// 標準の Replace だとファイルロックの影響を受けやすいので、atomic write で置き換えている。
+        /// リトライ処理を追加することでさらに堅牢にしている。
+        /// </remarks>
+        /// <param name="sourceFileName"></param>
+        /// <param name="destinationFileName"></param>
+        /// <param name="destinationBackupFileName"></param>
+        /// <param name="retryCount">リトライ回数</param>
+        /// <param name="retryIntervalMillisecond">リトライ間隔</param>
+        /// <exception cref="IOException"></exception>
+        public static void Replace(string sourceFileName, string destinationFileName, string? destinationBackupFileName, int retryCount, int retryIntervalMillisecond)
+        {
+            if (destinationBackupFileName != null && FileExists(destinationFileName))
+            {
+                File.Copy(destinationFileName, destinationBackupFileName, overwrite: true);
+            }
+
+            Exception? lastException = null;
+            for (int i = 0; i < retryCount; i++)
+            {
+                try
+                {
+                    File.Move(sourceFileName, destinationFileName, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    lastException = ex;
+                    Thread.Sleep(retryIntervalMillisecond);
+                }
+            }
+            throw lastException ?? new IOException("Replace failed after retries.");
+        }
+
+        /// <summary>
         /// ファイルを置き換える。
         /// </summary>
         /// <remarks>
@@ -382,13 +536,13 @@ namespace NeeView
         /// <param name="sourceFileName"></param>
         /// <param name="destinationFileName"></param>
         /// <param name="destinationBackupFileName"></param>
-        public static void Replace(string sourceFileName, string destinationFileName, string? destinationBackupFileName)
+        public static void ReplaceWithEvent(string sourceFileName, string destinationFileName, string? destinationBackupFileName)
         {
             var args = new FileReplaceEventHander(sourceFileName, destinationFileName, destinationBackupFileName);
             Replacing?.Invoke(null, args);
             try
             {
-                File.Replace(sourceFileName, destinationFileName, destinationBackupFileName);
+                Replace(sourceFileName, destinationFileName, destinationBackupFileName);
             }
             finally
             {
@@ -402,18 +556,18 @@ namespace NeeView
             {
                 return false;
             }
-            if (Directory.Exists(path) || File.Exists(path))
+            if (EntryExists(path))
             {
                 return false;
             }
 
             for (var s = LoosePath.GetDirectoryName(path); !string.IsNullOrEmpty(s); s = LoosePath.GetDirectoryName(s))
             {
-                if (File.Exists(s))
+                if (FileExists(s))
                 {
                     return true;
                 }
-                if (Directory.Exists(s))
+                if (DirectoryExists(s))
                 {
                     return false;
                 }
@@ -431,7 +585,7 @@ namespace NeeView
         /// <param name="isOverwrite"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public static async ValueTask CopyFileAsync(string sourceFileName, string destFileName, bool isOverwrite, bool createDirectory, CancellationToken token)
+        public static async Task CopyFileAsync(string sourceFileName, string destFileName, bool isOverwrite, bool createDirectory, CancellationToken token)
         {
             await Task.Run(() =>
             {
@@ -448,33 +602,33 @@ namespace NeeView
         /// <summary>
         /// ファイル、ディレクトリーを指定のフォルダーにコピーする
         /// </summary>
-        public static async ValueTask SHCopyToFolderAsync(IEnumerable<string> paths, string toDirectory, CancellationToken token)
+        public static async Task SHCopyToFolderAsync(IEnumerable<string> paths, string toDirectory, CancellationToken token)
         {
-            await SHCopyToFolderAsync(WindowTools.GetWindowHandle(), paths, toDirectory, token);
+            await Task.Run(() => SHCopyToFolder(paths, toDirectory), token);
         }
 
-        public static async ValueTask SHCopyToFolderAsync(IntPtr hwnd, IEnumerable<string> paths, string toDirectory, CancellationToken token)
+        public static async Task SHCopyAsync(string source, string destination, CancellationToken token)
         {
-            var directoryPath = EnsureDirectory(toDirectory);
-            await Task.Run(() => ShellFileOperation.Copy(hwnd, paths, directoryPath), token);
-        }
-
-        public static async ValueTask SHCopyAsync(string source, string destination, CancellationToken token)
-        {
-            await SHCopyAsync(WindowTools.GetWindowHandle(), source, destination, token);
-        }
-
-        public static async ValueTask SHCopyAsync(IntPtr hwnd, string source, string destination, CancellationToken token)
-        {
-            var dst = LoosePath.TrimEnd(destination);
-
-            // destination の終端がセパレート記号があるときはディレクトリ確定
-            if (LoosePath.IsDirectoryEnd(destination))
+            if (LoosePath.IsDirectoryEnd(destination) || DirectoryExists(destination))
             {
-                EnsureDirectory(dst);
+                await Task.Run(() => SHCopyToFolder([source], destination), token);
             }
+            else
+            {
+                await Task.Run(() => SHCopy(source, destination), token);
+            }
+        }
 
-            await Task.Run(() => ShellFileOperation.Copy(hwnd, [source], dst), token);
+        private static void SHCopyToFolder(IEnumerable<string> sourcePaths, string destDirectoryPath)
+        {
+            using var scope = WorkingProgressWatcher.Current.Lock("Copying files...");
+            FileOperation.CopyToFolder(WindowTools.GetWindowHandle(), sourcePaths, destDirectoryPath);
+        }
+
+        private static void SHCopy(string sourcePath, string destPath)
+        {
+            using var scope = WorkingProgressWatcher.Current.Lock("Copying files...");
+            FileOperation.Copy(WindowTools.GetWindowHandle(), sourcePath, destPath);
         }
 
         #endregion Copy
@@ -484,30 +638,55 @@ namespace NeeView
         /// <summary>
         /// ファイル、ディレクトリーを指定のフォルダーに移動する
         /// </summary>
-        public static async ValueTask SHMoveToFolderAsync(IEnumerable<string> paths, string toDirectory, CancellationToken token)
-        {
-            await SHMoveToFolderAsync(WindowTools.GetWindowHandle(), paths, toDirectory, token);
-        }
-
-        public static async ValueTask SHMoveToFolderAsync(IntPtr hwnd, IEnumerable<string> paths, string toDirectory, CancellationToken token)
+        public static async Task SHMoveToFolderAsync(IEnumerable<string> paths, string toDirectory, CancellationToken token)
         {
             await CloseBookAsync(paths);
-            var directoryPath = EnsureDirectory(toDirectory);
-            await Task.Run(() => ShellFileOperation.Move(hwnd, paths, directoryPath), token);
+
+            await Task.Run(() => SHMoveToFolder(paths, toDirectory), token);
+
             ValidateBookPages(paths);
         }
 
-        public static async ValueTask SHMoveAsync(string source, string destination, CancellationToken token)
+        public static async Task SHMoveAsync(string source, string destination, CancellationToken token)
         {
-            await SHMoveAsync(WindowTools.GetWindowHandle(), source, destination, token);
+            await CloseBookAsync([source]);
+
+            if (LoosePath.IsDirectoryEnd(destination) || DirectoryExists(destination))
+            {
+                await Task.Run(() => SHMoveToFolder([source], destination), token);
+            }
+            else
+            {
+                await Task.Run(() => SHMove(source, destination), token);
+            }
+
+            ValidateBookPages([source]);
         }
 
-        public static async ValueTask SHMoveAsync(IntPtr hwnd, string source, string destination, CancellationToken token)
+        private static void SHMoveToFolder(IEnumerable<string> sourcePaths, string destDirectoryPath)
         {
-            var paths = new string[] { source };
-            await CloseBookAsync(paths);
-            await Task.Run(() => ShellFileOperation.Move(hwnd, paths, destination), token);
-            ValidateBookPages(paths);
+            using var scope = WorkingProgressWatcher.Current.Lock("Moving files...");
+
+            var result = FileOperation.MoveToFolder(WindowTools.GetWindowHandle(), sourcePaths, destDirectoryPath);
+
+            BookMementoRenameRecursive(result.Items);
+        }
+
+        private static void SHMove(string sourcePath, string destPath)
+        {
+            using var scope = WorkingProgressWatcher.Current.Lock("Moving files...");
+
+            var result = FileOperation.Move(WindowTools.GetWindowHandle(), sourcePath, destPath);
+
+            BookMementoRenameRecursive(result.Items);
+        }
+
+        private static void BookMementoRenameRecursive(IEnumerable<FolderOperatonItemResult> items)
+        {
+            foreach (var item in items)
+            {
+                BookMementoTools.RenameRecursive(item.Source, item.Destination);
+            }
         }
 
         #endregion Move
@@ -523,18 +702,26 @@ namespace NeeView
         /// <summary>
         /// ファイル削除
         /// </summary>
-        public static async ValueTask DeleteAsync(string path)
+        public static async Task DeleteAsync(string path, CancellationToken token)
         {
-            await DeleteAsync(new List<string>() { path });
+            await DeleteAsync([path], token);
         }
 
         /// <summary>
         /// ファイル削除
         /// </summary>
-        public static async ValueTask DeleteAsync(IEnumerable<string> paths)
+        public static async Task DeleteAsync(IEnumerable<string> paths, CancellationToken token)
         {
             await CloseBookAsync(paths);
-            ShellFileOperation.Delete(WindowTools.GetWindowHandle(), paths, Config.Current.System.IsRemoveWantNukeWarning);
+
+            await Task.Run(() => SHDelete(paths), token);
+        }
+
+        private static void SHDelete(IEnumerable<string> paths)
+        {
+            using var scope = WorkingProgressWatcher.Current.Lock("Deleting files...");
+
+            var result = FileOperation.Delete(WindowTools.GetWindowHandle(), paths, Config.Current.System.IsRemoveWantNukeWarning);
         }
 
         #endregion Delete
@@ -607,7 +794,7 @@ namespace NeeView
             {
                 if (showConfirmDialog)
                 {
-                    var dialog = new MessageDialog(TextResources.GetString("FileRenameWrongDialog.Message"), TextResources.GetString("FileRenameErrorDialog.Title"));
+                    var dialog = new MessageDialog(TextResources.GetString("FileRenameErrorDialog.Title"), TextResources.GetString("FileRenameWrongDialog.Message"));
                     dialog.ShowDialog();
                 }
                 return null;
@@ -621,7 +808,7 @@ namespace NeeView
                 if (showConfirmDialog)
                 {
                     var invalids = string.Join(" ", filename.Where(e => invalidChars.Contains(e)).Distinct());
-                    var dialog = new MessageDialog($"{TextResources.GetString("FileRenameInvalidDialog.Message")}\n\n{invalids}", TextResources.GetString("FileRenameErrorDialog.Title"));
+                    var dialog = new MessageDialog(TextResources.GetString("FileRenameErrorDialog.Title"), $"{TextResources.GetString("FileRenameInvalidDialog.Message")}\n\n{invalids}");
                     dialog.ShowDialog();
                 }
                 return null;
@@ -633,7 +820,7 @@ namespace NeeView
             {
                 if (showConfirmDialog)
                 {
-                    var dialog = new MessageDialog($"{TextResources.GetString("FileRenameWrongDeviceDialog.Message")}\n\n{match.Groups[1].Value.ToUpperInvariant()}", TextResources.GetString("FileRenameErrorDialog.Title"));
+                    var dialog = new MessageDialog(TextResources.GetString("FileRenameErrorDialog.Title"), $"{TextResources.GetString("FileRenameWrongDeviceDialog.Message")}\n\n{match.Groups[1].Value.ToUpperInvariant()}");
                     dialog.ShowDialog();
                 }
                 return null;
@@ -648,7 +835,7 @@ namespace NeeView
         public static string? CheckChangeExtension(string src, string dst, bool showConfirmDialog)
         {
             // ディレクトリはチェク不要
-            if (Directory.Exists(src)) return dst;
+            if (DirectoryExists(src)) return dst;
 
             var srcExt = System.IO.Path.GetExtension(src);
             var dstExt = System.IO.Path.GetExtension(dst);
@@ -656,7 +843,7 @@ namespace NeeView
             {
                 if (showConfirmDialog)
                 {
-                    var dialog = new MessageDialog(TextResources.GetString("FileRenameExtensionDialog.Message"), TextResources.GetString("FileRenameExtensionDialog.Title"));
+                    var dialog = new MessageDialog(TextResources.GetString("FileRenameExtensionDialog.Title"), TextResources.GetString("FileRenameExtensionDialog.Message"));
                     dialog.Commands.Add(UICommands.Yes);
                     dialog.Commands.Add(UICommands.No);
                     var answer = dialog.ShowDialog();
@@ -676,7 +863,7 @@ namespace NeeView
         public static string? CheckDuplicateFilename(string src, string dst, bool showConfirmDialog)
         {
             // 対象が存在していなければ許可
-            if (!File.Exists(dst) && !Directory.Exists(dst)) return dst;
+            if (!EntryExists(dst)) return dst;
 
             // 大文字小文字の違いを許可
             if (string.Compare(src, dst, StringComparison.OrdinalIgnoreCase) == 0) return dst;
@@ -691,12 +878,12 @@ namespace NeeView
             {
                 dst = $"{dir}\\{name} ({++count}){ext}";
             }
-            while (System.IO.File.Exists(dst) || System.IO.Directory.Exists(dst));
+            while (EntryExists(dst));
 
             // 確認
             if (showConfirmDialog)
             {
-                var dialog = new MessageDialog(string.Format(CultureInfo.InvariantCulture, TextResources.GetString("FileRenameConflictDialog.Message"), Path.GetFileName(dstBase), Path.GetFileName(dst)), TextResources.GetString("FileRenameConflictDialog.Title"));
+                var dialog = new MessageDialog(TextResources.GetString("FileRenameConflictDialog.Title"), string.Format(CultureInfo.InvariantCulture, TextResources.GetString("FileRenameConflictDialog.Message"), Path.GetFileName(dstBase), Path.GetFileName(dst)));
                 dialog.Commands.Add(new UICommand("Word.Rename"));
                 dialog.Commands.Add(UICommands.Cancel);
                 var answer = dialog.ShowDialog();
@@ -712,7 +899,7 @@ namespace NeeView
         /// <summary>
         /// ファイル名前変更。現在ブックにも反映させる
         /// </summary>
-        public static async ValueTask<bool> RenameAsync(string src, string dst, bool restoreBook)
+        public static async Task<bool> RenameAsync(string src, string dst, bool restoreBook)
         {
             var closeBookResult = await CloseBookAsync(src);
 
@@ -743,7 +930,7 @@ namespace NeeView
                     MessageDialogResult? answer = null;
                     AppDispatcher.Invoke(() =>
                     {
-                        var retryConfirm = new MessageDialog($"{TextResources.GetString("FileRenameFailedDialog.Message")}\n\n{ex.Message}", TextResources.GetString("FileRenameFailedDialog.Title"));
+                        var retryConfirm = new MessageDialog(TextResources.GetString("FileRenameFailedDialog.Title"), $"{TextResources.GetString("FileRenameFailedDialog.Message")}\n\n{ex.Message}");
                         retryConfirm.Commands.Add(UICommands.Retry);
                         retryConfirm.Commands.Add(UICommands.Cancel);
                         answer = retryConfirm.ShowDialog();
@@ -771,11 +958,11 @@ namespace NeeView
         {
             try
             {
-                if (System.IO.Directory.Exists(src))
+                if (DirectoryExists(src))
                 {
                     System.IO.Directory.Move(src, dst);
                 }
-                else if (System.IO.File.Exists(src))
+                else if (FileExists(src))
                 {
                     System.IO.File.Move(src, dst);
                 }
@@ -788,11 +975,11 @@ namespace NeeView
             {
                 // 大文字小文字の違いだけである場合はWIN32APIで処理する
                 // .NET6 では不要？
-                NativeMethods.MoveFile(src, dst);
+                PInvoke.MoveFile(src, dst);
             }
         }
 
-#endregion Rename
+        #endregion Rename
     }
 
 

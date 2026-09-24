@@ -17,25 +17,25 @@ namespace NeeView
     [LocalDebug]
     public partial class ProcessJobEngine : ProgressTaskJobEngine<ProgressContext>
     {
-        public static Lazy<ProcessJobEngine> _current = new();
+        private static readonly Lazy<ProcessJobEngine> _current = new();
         public static ProcessJobEngine Current => _current.Value;
 
         public JobOperation<int> AddJob(string name, Action job)
         {
             return AddJob(InnerJob);
 
-            async ValueTask InnerJob(IProgress<ProgressContext>? progress, CancellationToken token)
+            async Task InnerJob(IProgress<ProgressContext>? progress, CancellationToken token)
             {
                 progress?.Report(new ProgressContext(name));
                 job.Invoke();
             }
         }
 
-        public JobOperation<int> AddJob(string name, Func<CancellationToken, ValueTask> job)
+        public JobOperation<int> AddJob(string name, Func<CancellationToken, Task> job)
         {
             return AddJob(InnerJob);
 
-            async ValueTask InnerJob(IProgress<ProgressContext>? progress, CancellationToken token)
+            async Task InnerJob(IProgress<ProgressContext>? progress, CancellationToken token)
             {
                 progress?.Report(new ProgressContext(name));
                 await job.Invoke(token);

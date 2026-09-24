@@ -1,16 +1,21 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
+using NeeLaboratory.Generators;
 using NeeView.Collections.Generic;
 using NeeView.IO;
 using NeeView.PageFrames;
 using NeeView.Properties;
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 
 namespace NeeView
 {
-    public class BookControl : BindableBase, IBookControl, IDisposable, IPendingBook
+    [LocalDebug]
+    public partial class BookControl : ObservableObject, IBookControl, IDisposable, IPendingBook
     {
         private readonly PageFrameBox _box;
         private readonly Book _book;
@@ -27,7 +32,7 @@ namespace NeeView
             _box = box;
             _book = box.Book;
 
-            _disposables.Add(_box.SubscribePropertyChanged(nameof(_box.IsBusy), (s, e) => RaisePropertyChanged(nameof(IsBusy))));
+            _disposables.Add(_box.SubscribePropertyChanged(nameof(_box.IsBusy), (s, e) => OnPropertyChanged(nameof(IsBusy))));
             _disposables.Add(_watcher.SubscribeDeleted(FileSystemWatcher_Deleted));
         }
 
@@ -119,7 +124,7 @@ namespace NeeView
             await OpenExternalAppAsync(parameter, _realizeTokenSource.Token);
         }
 
-        public async ValueTask OpenExternalAppAsync(IExternalApp parameter, CancellationToken token)
+        public async Task OpenExternalAppAsync(IExternalApp parameter, CancellationToken token)
         {
             var entry = await ArchiveEntryUtility.CreateAsync(_book.Path, ArchiveHint.None, true, token);
             await ExternalAppUtility.TryOpenExternalAppAsync([entry], parameter, token);
@@ -148,7 +153,7 @@ namespace NeeView
         }
 
         public async Task CopyBookAsync(CancellationToken token)
-        { 
+        {
             if (!CanCopyBookToClipboard()) return;
 
             var entry = await ArchiveEntryUtility.CreateAsync(_book.Path, ArchiveHint.None, true, token);
@@ -160,7 +165,7 @@ namespace NeeView
         /// </summary>
         public bool CanCutBookToClipboard()
         {
-            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && (File.Exists(_book.Path) || Directory.Exists(_book.Path));
+            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && FileIO.EntryExists(_book.Path);
         }
 
         /// <summary>
@@ -170,8 +175,8 @@ namespace NeeView
         {
             await CutBookToClipboardAsync(CancellationToken.None);
         }
-          
-        public async ValueTask CutBookToClipboardAsync(CancellationToken token)
+
+        public async Task CutBookToClipboardAsync(CancellationToken token)
         {
             if (!CanCutBookToClipboard()) return;
 
@@ -191,7 +196,7 @@ namespace NeeView
                 _nextBookLoader = new NextFolderListBookLoader(BookshelfFolderList.Current).Ready(Path);
                 _watcher.Start(Path);
             }
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         public void DecrementPendingCount()
@@ -201,7 +206,7 @@ namespace NeeView
             {
                 _watcher.Stop();
             }
-            RaisePropertyChanged(nameof(PendingCount));
+            OnPropertyChanged(nameof(PendingCount));
         }
 
         /// <summary>
@@ -222,7 +227,7 @@ namespace NeeView
             await CopyBookToFolderAsync(parameter, _realizeTokenSource.Token);
         }
 
-        public async ValueTask CopyBookToFolderAsync(DestinationFolder parameter, CancellationToken token)
+        public async Task CopyBookToFolderAsync(DestinationFolder parameter, CancellationToken token)
         {
             if (!CanCopyBookToFolder(parameter)) return;
 
@@ -234,7 +239,7 @@ namespace NeeView
         /// </summary>
         public bool CanMoveBookToFolder(DestinationFolder parameter)
         {
-            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && (File.Exists(_book.Path) || Directory.Exists(_book.Path));
+            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && FileIO.EntryExists(_book.Path);
         }
 
         /// <summary>
@@ -245,7 +250,7 @@ namespace NeeView
             await MoveBookToFolderAsync(parameter, CancellationToken.None);
         }
 
-        public async ValueTask MoveBookToFolderAsync(DestinationFolder parameter, CancellationToken token)
+        public async Task MoveBookToFolderAsync(DestinationFolder parameter, CancellationToken token)
         {
             if (!CanMoveBookToFolder(parameter)) return;
 
@@ -257,7 +262,7 @@ namespace NeeView
         /// </summary>
         public bool CanRenameBook()
         {
-            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && (File.Exists(_book.Path) || Directory.Exists(_book.Path));
+            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && FileIO.EntryExists(_book.Path);
         }
 
         /// <summary>
@@ -289,7 +294,7 @@ namespace NeeView
         // 現在表示しているブックの削除可能？
         public bool CanDeleteBook()
         {
-            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && (File.Exists(_book.Path) || Directory.Exists(_book.Path));
+            return Config.Current.System.IsFileWriteAccessEnabled && _book != null && (_book.LoadOption & BookLoadOption.Undeletable) == 0 && FileIO.EntryExists(_book.Path);
         }
 
         // 現在表示しているブックを削除する
@@ -309,7 +314,7 @@ namespace NeeView
             }
             catch (Exception ex)
             {
-                new MessageDialog(ex.Message, TextResources.GetString("Message.DeleteFailed")).ShowDialog();
+                new MessageDialog(TextResources.GetString("Message.DeleteFailed"), ex.Message).ShowDialog();
             }
         }
 
@@ -357,7 +362,7 @@ namespace NeeView
                     BookmarkCollectionService.Remove(query, parentNode);
                 }
 
-                RaisePropertyChanged(nameof(IsBookmark));
+                OnPropertyChanged(nameof(IsBookmark));
             }
         }
 
@@ -386,6 +391,39 @@ namespace NeeView
         }
 
         #endregion
+
+        public bool CanExportBook()
+        {
+            return _book != null && !_book.IsMedia && _book.Pages.Count > 0;
+        }
+
+        public async void ExportBook()
+        {
+            if (!CanExportBook()) return;
+
+            // スライドショーを停止
+            SlideShow.Current.Stop();
+
+            var parameter = Config.Current.Book.ExportBookParameter;
+
+            var bookName = _book.Source.IsDirectory ? LoosePath.GetFileName(_book.Path) : LoosePath.GetFileNameWithoutExtension(_book.Path);
+
+            var dialog = new ExportBookDialog(parameter, bookName);
+            dialog.Owner = MainViewComponent.Current.GetWindow();
+            dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            var result = dialog.ShowDialog();
+            if (result != true)
+            {
+                return;
+            }
+
+            Debug.Assert(parameter.ExportFolder == LoosePath.GetDirectoryName(dialog.FileName), "Export folder must be the same as the book folder.");
+
+            var progress = new Progress<ProgressInfo>();
+            var exporter = new ExportBook(BookOperation.Current, progress);
+            var progressDialog = new ProgressDialog(MainWindow.Current, progress) { CanCancel = true };
+            progressDialog.ShowDialog(token => Task.Run(() => exporter.RunAsync(dialog.FileName, parameter, true, token), token));
+        }
     }
 
 

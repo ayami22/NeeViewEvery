@@ -1,4 +1,5 @@
-﻿using NeeView.Properties;
+﻿using Generator.Equals;
+using NeeView.Properties;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,10 +9,11 @@ using System.Threading.Tasks;
 
 namespace NeeView
 {
-    public class DestinationFolder : ICloneable, IEquatable<DestinationFolder>
+    [Equatable(Explicit = true)]
+    public partial class DestinationFolder : ICloneable
     {
-        private string _name = "";
-        private string _path = "";
+        [DefaultEquality] private string _name = "";
+        [DefaultEquality] private string _path = "";
 
         public DestinationFolder()
         {
@@ -27,13 +29,13 @@ namespace NeeView
         public string Name
         {
             get { return string.IsNullOrWhiteSpace(_name) ? LoosePath.GetFileName(_path) : _name; }
-            set { _name = value; }
+            set { _name = string.IsNullOrWhiteSpace(value) ? "" : value.Trim(); }
         }
 
         public string Path
         {
             get => _path;
-            set => _path = value;
+            set => _path = string.IsNullOrWhiteSpace(value) ? "" : value.Trim();
         }
 
 
@@ -47,32 +49,11 @@ namespace NeeView
             return MemberwiseClone();
         }
 
-        public bool Equals(DestinationFolder? other)
-        {
-            if (other == null)
-                return false;
-
-            if (this.Name == other.Name && this.Path == other.Path)
-                return true;
-            else
-                return false;
-        }
-
-        public override bool Equals(object? obj)
-        {
-            return Equals(obj as DestinationFolder);
-        }
-
-        public override int GetHashCode()
-        {
-            return Name.GetHashCode(StringComparison.Ordinal) ^ Path.GetHashCode(StringComparison.Ordinal);
-        }
-
-        public async ValueTask CopyRawAsync(IEnumerable<string> paths, CancellationToken token)
+        public async Task CopyRawAsync(IEnumerable<string> paths, CancellationToken token)
         {
             if (!paths.Any()) return;
 
-            if (!Directory.Exists(this.Path))
+            if (!FileIO.DirectoryExists(this.Path))
             {
                 throw new DirectoryNotFoundException();
             }
@@ -80,11 +61,11 @@ namespace NeeView
             await FileIO.SHCopyToFolderAsync(paths, this.Path, token);
         }
 
-        public async ValueTask MoveRawAsync(IEnumerable<string> paths, CancellationToken token)
+        public async Task MoveRawAsync(IEnumerable<string> paths, CancellationToken token)
         {
             if (!paths.Any()) return;
 
-            if (!Directory.Exists(this.Path))
+            if (!FileIO.DirectoryExists(this.Path))
             {
                 throw new DirectoryNotFoundException();
             }
@@ -92,35 +73,35 @@ namespace NeeView
             await FileIO.SHMoveToFolderAsync(paths, this.Path, token);
         }
 
-        public async ValueTask CopyAsync(IEnumerable<string> paths, CancellationToken token)
+        public async Task CopyAsync(IEnumerable<string> paths, CancellationToken token)
         {
             var entries = await PathToArchiveEntry(paths, token);
             await CopyAsync(entries, token);
         }
 
-        public async ValueTask CopyAsync(IEnumerable<ArchiveEntry> entries, CancellationToken token)
+        public async Task CopyAsync(IEnumerable<ArchiveEntry> entries, CancellationToken token)
         {
             var items = await ArchiveEntryUtility.RealizeArchiveEntry(entries, token);
             await CopyRawAsync(items, token);
             GC.KeepAlive(entries);
         }
 
-        public async ValueTask<bool> TryCopyAsync(IEnumerable<string> paths, CancellationToken token)
+        public async Task<bool> TryCopyAsync(IEnumerable<string> paths, CancellationToken token)
         {
             return await ExceptionHandling.WithToastAsync((token) => CopyAsync(paths.ToList(), token), TextResources.GetString("Message.CopyFailed"), token);
         }
 
-        public async ValueTask<bool> TryCopyAsync(IEnumerable<ArchiveEntry> entries, CancellationToken token)
+        public async Task<bool> TryCopyAsync(IEnumerable<ArchiveEntry> entries, CancellationToken token)
         {
             return await ExceptionHandling.WithToastAsync((token) => CopyAsync(entries.ToList(), token), TextResources.GetString("Message.CopyFailed"), token);
         }
 
-        public async ValueTask<bool> TryMoveAsync(IEnumerable<string> paths, CancellationToken token)
+        public async Task<bool> TryMoveAsync(IEnumerable<string> paths, CancellationToken token)
         {
             return await ExceptionHandling.WithToastAsync((token) => MoveRawAsync(paths.ToList(), token), TextResources.GetString("Message.MoveFailed"), token);
         }
 
-        private static async ValueTask<List<ArchiveEntry>> PathToArchiveEntry(IEnumerable<string> paths, CancellationToken token)
+        private static async Task<List<ArchiveEntry>> PathToArchiveEntry(IEnumerable<string> paths, CancellationToken token)
         {
             var entries = new List<ArchiveEntry>();
             foreach (var path in paths)

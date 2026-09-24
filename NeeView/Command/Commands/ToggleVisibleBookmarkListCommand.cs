@@ -13,24 +13,29 @@ namespace NeeView
             this.Group = TextResources.GetString("CommandGroup.Panel");
             this.ShortCutKey = new ShortcutKey("D");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(SidePanelFrame.IsVisibleBookmarkList)) { Source = SidePanelFrame.Current };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return SidePanelFrame.Current.IsVisibleBookmarkList ? TextResources.GetString("ToggleVisibleBookmarkListCommand.Off") : TextResources.GetString("ToggleVisibleBookmarkListCommand.On");
+            var state = CommandElementTools.GetState(e, SidePanelFrame.Current.GetVisibleBookmarkList(e.ByMenu));
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
+            var toggleMode = CommandTools.GetToggleMode(e);
+
+            if (toggleMode != ToggleMode.Toggle)
             {
-                SidePanelFrame.Current.SetVisibleBookmarkList(Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture), true, true);
+                SidePanelFrame.Current.SetVisibleBookmarkList(toggleMode == ToggleMode.On, true, true);
             }
             else
             {

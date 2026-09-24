@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Controls;
 using NeeView.Windows.Property;
 using System;
@@ -9,53 +10,48 @@ using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class SystemConfig : BindableBase, ICopyPolicy
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class SystemConfig : ObservableObject, ICopyPolicy
     {
-        private static readonly string _defaultFileManagerFileArgs = "/select,\"$File\"";
-        private static readonly string _defaultFileManagerFolderArgs = "\"$File\"";
+        private static readonly string _defaultFileManagerFileArgs = "/select,\"{File}\"";
+        private static readonly string _defaultFileManagerFolderArgs = "\"{File}\"";
 
-        private ArchiveEntryCollectionMode _archiveRecursiveMode = ArchiveEntryCollectionMode.IncludeSubArchives;
-        private bool _isNetworkEnabled = true;
-        private bool _isSettingBackup;
-        private bool _isHiddenFileVisible;
-        private bool _isFileWriteAccessEnabled = false;
-        private string? _language;
-        private BookPageCollectMode _bookPageCollectMode = BookPageCollectMode.ImageAndBook;
-        private bool _isRemoveConfirmed = true;
-        private bool _isRemoveWantNukeWarning;
-        private bool _isSyncUserSetting = true;
-        private bool _isIgnoreImageDpi = true;
-        private string _downloadPath = "";
-        private bool _isOpenBookAtCurrentPlace;
-        private StringComparerType _stringComparer = StringComparerType.Native;
-        private bool _isInputMethodEnabled;
-        private DestinationFolderCollection _destinationFolderCollection = new();
-        private ExternalAppCollection _externalAppCollection = new() { new ExternalApp() };
-        private string? _textEditor;
-        private string? _webBrowser;
-        private string? _fileManager;
-        private bool _isIncrementalSearchEnabled = true;
-        private int _searchHistorySize = 8;
-        private ArchivePolicy _archiveCopyPolicy = ArchivePolicy.SendExtractFile;
-        private TextCopyPolicy _textCopyPolicy = TextCopyPolicy.None;
-
-        [JsonInclude, JsonPropertyName(nameof(DateTimeFormat))]
-        public string? _dateTimeFormat;
-
-        [JsonInclude, JsonPropertyName(nameof(TemporaryDirectory))]
-        public string? _temporaryDirectory;
-
-        [JsonInclude, JsonPropertyName(nameof(FileManagerFileArgs))]
-        public string? _fileManagerFileArgs;
-
-        [JsonInclude, JsonPropertyName(nameof(FileManagerFolderArgs))]
-        public string? _fileManagerFolderArgs;
-
+        [DefaultEquality] private ArchiveEntryCollectionMode _archiveRecursiveMode = ArchiveEntryCollectionMode.IncludeSubArchives;
+        [DefaultEquality] private bool _isNetworkEnabled = true;
+        [DefaultEquality] private bool _isSettingBackup;
+        [DefaultEquality] private bool _isHiddenFileVisible;
+        [DefaultEquality] private bool _isParentDirectoryVisible;
+        [DefaultEquality] private bool _isFileWriteAccessEnabled = false;
+        [DefaultEquality] private string? _language;
+        [DefaultEquality] private BookPageCollectMode _bookPageCollectMode = BookPageCollectMode.ImageAndBook;
+        [DefaultEquality] private bool _isRemoveConfirmed = true;
+        [DefaultEquality] private bool _isRemoveWantNukeWarning;
+        [DefaultEquality] private bool _isIgnoreImageDpi = true;
+        [DefaultEquality] private string _downloadPath = "";
+        [DefaultEquality] private bool _isOpenBookAtCurrentPlace;
+        [DefaultEquality] private StringComparerType _stringComparer = StringComparerType.Native;
+        [DefaultEquality] private bool _isInputMethodEnabled;
+        [OrderedEquality] private DestinationFolderCollection _destinationFolderCollection = new();
+        [OrderedEquality] private ExternalAppCollection _externalAppCollection = new() { new ExternalApp() };
+        [DefaultEquality] private string? _textEditor;
+        [DefaultEquality] private string? _webBrowser;
+        [DefaultEquality] private string? _fileManager;
+        [DefaultEquality] private bool _isIncrementalSearchEnabled = true;
+        [DefaultEquality] private int _searchHistorySize = 8;
+        [DefaultEquality] private ArchivePolicy _archiveCopyPolicy = ArchivePolicy.SendExtractFile;
+        [DefaultEquality] private TextCopyPolicy _textCopyPolicy = TextCopyPolicy.None;
+        [DefaultEquality] private string? _dateTimeFormat;
+        [DefaultEquality] private string? _temporaryDirectory;
+        [DefaultEquality] private string? _fileManagerFileArgs;
+        [DefaultEquality] private string? _fileManagerFolderArgs;
+        [DefaultEquality] private bool _isTaskTrayEnabled;
+        [DefaultEquality] private ColorMode _colorMode;
 
         /// <summary>
         /// 言語
         /// </summary>
         [PropertyStrings]
+        [DiffJsonDefault(typeof(FalseDefaultable))]
         public string Language
         {
             get { return _language ?? CultureInfo.CurrentCulture.Name; }
@@ -72,6 +68,14 @@ namespace NeeView
         {
             get { return _dateTimeFormat ?? DateTimeTools.DefaultDateTimePattern; }
             set { SetProperty(ref _dateTimeFormat, (string.IsNullOrWhiteSpace(value) || value == DateTimeTools.DefaultDateTimePattern) ? null : value); }
+        }
+
+        [JsonPropertyName(nameof(DateTimeFormat))]
+        [PropertyMapIgnore]
+        public string? DateTimeFormatRaw
+        {
+            get { return _dateTimeFormat; }
+            set { _dateTimeFormat = value; }
         }
 
         [PropertyMember]
@@ -111,14 +115,6 @@ namespace NeeView
             set { SetProperty(ref _isNetworkEnabled, value); }
         }
 
-        // 設定データの同期
-        [PropertyMember]
-        public bool IsSyncUserSetting
-        {
-            get { return _isSyncUserSetting; }
-            set { SetProperty(ref _isSyncUserSetting, value); }
-        }
-
         // 設定データのバックアップ作成
         [PropertyMember]
         public bool IsSettingBackup
@@ -144,6 +140,14 @@ namespace NeeView
             set { SetProperty(ref _temporaryDirectory, (string.IsNullOrWhiteSpace(value) || value.Trim() == Temporary.TempRootPathDefault) ? null : value.Trim()); }
         }
 
+        [JsonPropertyName(nameof(TemporaryDirectory))]
+        [PropertyMapIgnore]
+        public string? TemporaryDirectoryRaw
+        {
+            get { return _temporaryDirectory; }
+            set { _temporaryDirectory = value; }
+        }
+
         // ダウンロードファイル置き場
         [DefaultValue("")]
         [PropertyPath(FileDialogType = FileDialogType.Directory)]
@@ -161,13 +165,20 @@ namespace NeeView
             set { SetProperty(ref _isHiddenFileVisible, value); }
         }
 
+        // 親フォルダーを表示する？
+        [PropertyMember]
+        public bool IsParentDirectoryVisible
+        {
+            get { return _isParentDirectoryVisible; }
+            set { SetProperty(ref _isParentDirectoryVisible, value); }
+        }
+
         [PropertyMember]
         public bool IsFileWriteAccessEnabled
         {
             get { return _isFileWriteAccessEnabled; }
             set { SetProperty(ref _isFileWriteAccessEnabled, value); }
         }
-
 
         // 「ブックを開く」ダイアログを現在の場所を基準にして開く
         // TODO: LoadAs のコマンドパラメータにする
@@ -258,6 +269,14 @@ namespace NeeView
             set { SetProperty(ref _fileManagerFileArgs, string.IsNullOrWhiteSpace(value) || value.Trim() == _defaultFileManagerFileArgs ? null : value.Trim()); }
         }
 
+        [JsonPropertyName(nameof(FileManagerFileArgs))]
+        [PropertyMapIgnore]
+        public string? FileManagerFileArgsRaw
+        {
+            get { return _fileManagerFileArgs; }
+            set { _fileManagerFileArgs = value; }
+        }
+
         // ファイルマネージャーの起動引数 (フォルダー)
         [JsonIgnore]
         [PropertyMember]
@@ -265,6 +284,14 @@ namespace NeeView
         {
             get { return _fileManagerFolderArgs ?? _defaultFileManagerFolderArgs; }
             set { SetProperty(ref _fileManagerFolderArgs, string.IsNullOrWhiteSpace(value) || value.Trim() == _defaultFileManagerFolderArgs ? null : value.Trim()); }
+        }
+
+        [JsonPropertyName(nameof(FileManagerFolderArgs))]
+        [PropertyMapIgnore]
+        public string? FileManagerFolderArgsRaw
+        {
+            get { return _fileManagerFolderArgs; }
+            set { _fileManagerFolderArgs = value; }
         }
 
         /// <summary>
@@ -303,7 +330,22 @@ namespace NeeView
             set { SetProperty(ref _textCopyPolicy, value); }
         }
 
+        // タスクトレイ常駐
+        [PropertyMember]
+        public bool IsTaskTrayEnabled
+        {
+            get { return _isTaskTrayEnabled; }
+            set { SetProperty(ref _isTaskTrayEnabled, value); }
+        }
+
         #region HiddenParameters
+
+        // ColorPicker のカラーモード
+        public ColorMode ColorMode
+        {
+            get { return _colorMode; }
+            set { SetProperty(ref _colorMode, value); }
+        }
 
         /// <summary>
         /// 読み込まれた設定であるか
@@ -378,6 +420,15 @@ namespace NeeView
             set { StringComparerType = value ? StringComparerType.Natural : StringComparerType.Native; }
         }
 
+        // 設定データの同期
+        [Obsolete("no used"), Alternative(null, 46, ScriptErrorLevel.Warning)] // v46.0
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+        public bool IsSyncUserSetting
+        {
+            get { return true; }
+            set { }
+        }
+
         #endregion Obsolete
     }
 
@@ -387,5 +438,11 @@ namespace NeeView
         Ascii = 0,
         Native = 1,
         Natural = 2,
+    }
+
+    public enum ColorMode
+    {
+        RGB = 0,
+        HSV = 1,
     }
 }

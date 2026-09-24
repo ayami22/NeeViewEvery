@@ -1,6 +1,7 @@
-﻿using NeeLaboratory.Generators;
-using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using NeeView.Properties;
+using NeeView.Windows.Property;
 using System;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
@@ -23,9 +24,10 @@ namespace NeeView.Setting
     /// <summary>
     /// EditCommandWindow.xaml の相互作用ロジック
     /// </summary>
-    [NotifyPropertyChanged]
-    public partial class EditCommandWindow : Window, INotifyPropertyChanged, INotifyMouseHorizontalWheelChanged
+    [INotifyPropertyChanged]
+    public partial class EditCommandWindow : Window
     {
+        private readonly PropertyDocument _generalDocument;
         private CommandCollection _memento;
         private string _key;
         private bool _isShowMessage;
@@ -36,8 +38,11 @@ namespace NeeView.Setting
             InitializeComponent();
             this.DataContext = this;
 
-            var mouseHorizontalWheel = new MouseHorizontalWheelService(this);
-            mouseHorizontalWheel.MouseHorizontalWheelChanged += (s, e) => MouseHorizontalWheelChanged?.Invoke(s, e);
+            _generalDocument = new PropertyDocument();
+            _generalDocument.AddProperty(PropertyMemberElement.Create(this, nameof(IsShowMessage)));
+            _generalDocument.SetVisualType<PropertyValue_Boolean>(PropertyVisualType.ToggleSwitch);
+
+            MouseHorizontalWheelService.SubscribeHorizontalWheelEvent(this);
 
             this.Loaded += EditCommandWindow_Loaded;
             this.Closed += EditCommandWindow_Closed;
@@ -46,10 +51,7 @@ namespace NeeView.Setting
         }
 
 
-        public event PropertyChangedEventHandler? PropertyChanged;
-        public event MouseWheelEventHandler? MouseHorizontalWheelChanged;
-
-
+        [PropertyMember(Name = "EditCommandWindow.Visible")]
         public bool IsShowMessage
         {
             get => _isShowMessage;
@@ -60,6 +62,8 @@ namespace NeeView.Setting
 
         public string Note { get; private set; }
 
+        public PropertyDocument GeneralDocument => _generalDocument;
+
 
         private void EditCommandWindow_Loaded(object? sender, RoutedEventArgs e)
         {
@@ -69,14 +73,7 @@ namespace NeeView.Setting
 
         private void EditCommandWindow_Closed(object? sender, EventArgs e)
         {
-            if (this.DialogResult == true)
-            {
-                Flush();
-            }
-            else
-            {
-                CommandTable.Current.RestoreCommandCollection(_memento, false);
-            }
+            Flush();
         }
 
         [MemberNotNull(nameof(_memento), nameof(_key), nameof(Note))]
@@ -120,7 +117,13 @@ namespace NeeView.Setting
             }
 
             // ESCでウィンドウを閉じる
-            this.InputBindings.Add(new KeyBinding(new RelayCommand(Close), new KeyGesture(Key.Escape)));
+            this.InputBindings.Add(new KeyBinding(CloseWindowCommand, new KeyGesture(Key.Escape)));
+        }
+
+        [RelayCommand]
+        private void CloseWindow()
+        {
+            this.Close();
         }
 
         private void Parameter_ParameterChanged(object? sender, PropertyChangedEventArgs e)
@@ -150,12 +153,6 @@ namespace NeeView.Setting
         }
 
         private void ButtonOk_Click(object sender, RoutedEventArgs e)
-        {
-            this.DialogResult = true;
-            Close();
-        }
-
-        private void ButtonCancel_Click(object sender, RoutedEventArgs e)
         {
             Close();
         }

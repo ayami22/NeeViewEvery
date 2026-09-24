@@ -22,7 +22,7 @@ namespace NeeView
             _source = source ?? throw new ArgumentNullException(nameof(source));
         }
 
-        public ImageExporterContent? CreateView(ImageExporterCreateOptions options)
+        public ImageExporterContent? CreateView(IImageExporterOptions options)
         {
             if (_source == null) return null;
 
@@ -40,6 +40,17 @@ namespace NeeView
                 grid.Children.Add(backgroundFront);
             }
 
+            // effect layers
+            var border = new Border();
+            grid.Children.Add(border);
+            foreach (var layer in _source.EffectLayers.Where(e => e.Effect is not null && e.IsEnabled))
+            {
+                var child = new Border();
+                child.Effect = EffectUnitExtensions.CreateEffectAdapter(layer.Effect)?.Effect;
+                border.Child = child;
+                border = child;
+            }
+
             var viewRect = _source.PageFrameContent.GetRawContentRect();
 
             var rectangle = new Rectangle();
@@ -49,10 +60,9 @@ namespace NeeView
             brush.Stretch = Stretch.None;
             rectangle.Fill = brush;
             rectangle.LayoutTransform = _source.ViewTransform;
-            rectangle.Effect = _source.ViewEffect;
             rectangle.UseLayoutRounding = true;
             rectangle.SnapsToDevicePixels = true;
-            grid.Children.Add(rectangle);
+            border.Child = rectangle;
 
             // 描画サイズ取得
             var rect = new Rect(0, 0, rectangle.Width, rectangle.Height);
@@ -75,7 +85,7 @@ namespace NeeView
             return new ImageExporterContent(grid, rect.Size);
         }
 
-
+        // ファイル名からフォーマットを推測、ってのは、ダイアログで行うべきだと思う？
         private BitmapImageFormat GetBitmapImageFormatFromFileName(string path)
         {
             var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
@@ -86,7 +96,20 @@ namespace NeeView
             };
         }
 
-        public async ValueTask ExportAsync(string path, bool isOverwrite, int qualityLevel, ImageExporterCreateOptions options, CancellationToken token)
+        public async Task ExportAsync(Stream stream, bool decrypt, BitmapImageFormat format, IImageExporterOptions options, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+
+            await AppDispatcher.InvokeAsync(() =>
+            {
+                // create bitmap
+                var bitmapSource = CreateBitmapSource(options);
+                // export to stream
+                Export(stream, format, options.QualityLevel, bitmapSource);
+            });
+        }
+
+        public async Task ExportAsync(string path, bool isOverwrite, IImageExporterOptions options, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -102,13 +125,13 @@ namespace NeeView
             using (var stream = new FileStream(path, fileMode))
             {
                 var format = GetBitmapImageFormatFromFileName(path);
-                await AppDispatcher.InvokeAsync(() => Export(stream, format, qualityLevel, bitmapSource));
+                await AppDispatcher.InvokeAsync(() => Export(stream, format, options.QualityLevel, bitmapSource));
             }
         }
 
-        public void Export(Stream stream, string path, int qualityLevel, ImageExporterCreateOptions options)
+        public void Export(Stream stream, string path, IImageExporterOptions options)
         {
-            Export(stream, path, qualityLevel, CreateBitmapSource(options));
+            Export(stream, path, options.QualityLevel, CreateBitmapSource(options));
         }
 
         public void Export(Stream stream, string path, int qualityLevel, BitmapSource bitmapSource)
@@ -118,27 +141,43 @@ namespace NeeView
 
         public void Export(Stream stream, BitmapImageFormat format, int qualityLevel, BitmapSource bitmapSource)
         {
+            BitmapEncoder encoder;
             if (format == BitmapImageFormat.Png)
             {
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(bitmapSource));
-                encoder.Save(stream);
+                encoder = new PngBitmapEncoder();
             }
             else
             {
-                var encoder = new JpegBitmapEncoder();
-                encoder.QualityLevel = qualityLevel;
-                encoder.Frames.Add(BitmapFrame.Create(bitmapSource));
+                encoder = new JpegBitmapEncoder()
+                {
+                    QualityLevel = qualityLevel
+                };
+            }
+
+            encoder.Frames.Add(BitmapFrame.Create(bitmapSource));
+
+            // ストリームがシークをサポートしていない場合は、MemoryStreamを経由する
+            if (!stream.CanSeek)
+            {
+                using (var memoryStream = new MemoryStream())
+                {
+                    encoder.Save(memoryStream);
+                    memoryStream.Position = 0;
+                    memoryStream.CopyTo(stream);
+                }
+            }
+            else
+            {
                 encoder.Save(stream);
             }
         }
 
-        public ImageSource CreateImageSource(ImageExporterCreateOptions options)
+        public ImageSource CreateImageSource(IImageExporterOptions options)
         {
             return CreateBitmapSource(options);
         }
 
-        private BitmapSource CreateBitmapSource(ImageExporterCreateOptions options)
+        private BitmapSource CreateBitmapSource(IImageExporterOptions options)
         {
             if (_source.View == null) throw new InvalidOperationException();
 
@@ -160,6 +199,7 @@ namespace NeeView
             double dpi = 96.0;
             var bmp = new RenderTargetBitmap((int)canvas.Width, (int)canvas.Height, dpi, dpi, PixelFormats.Pbgra32);
             bmp.Render(canvas);
+            bmp.Freeze();
 
             canvas.Children.Clear(); // コンテンツ開放
 
@@ -171,13 +211,6 @@ namespace NeeView
             element.Measure(size);
             element.Arrange(new Rect(size));
             element.UpdateLayout();
-        }
-
-        public string CreateFileName()
-        {
-            var bookName = LoosePath.ValidFileName(LoosePath.GetFileNameWithoutExtension(_source.BookAddress));
-            var indexLabel = (_source.Pages.Count > 1) ? $"{_source.Pages[0].Index:000}-{_source.Pages[1].Index:000}" : $"{_source.Pages[0].Index:000}";
-            return $"{bookName}_{indexLabel}.png";
         }
 
         private void ResetScalingMode()
@@ -207,10 +240,10 @@ namespace NeeView
             return DateTime.MinValue;
         }
 
-        public long GetLength(string path, int qualityLevel, ImageExporterCreateOptions options)
+        public long GetLength(string path, IImageExporterOptions options)
         {
             using var stream = new MemoryStream();
-            Export(stream, path, qualityLevel, options);
+            Export(stream, path, options);
             return stream.Length;
         }
 
@@ -220,7 +253,11 @@ namespace NeeView
             {
                 if (disposing)
                 {
-                    ResetScalingMode();
+                    // TODO: Dispose のなかで Dispatcher 呼ぶのはどうなんだろう？
+                    // スケールモードの初期化、これは使うときだけ変更すれば良くないか？
+                    // だめだ、ViewContent を直接変更しており、これは現在の表示そのものだ。
+                    // そもそも「ドットを維持」を一時的に変更するのはよくない。エフェクトの設定そのまま反映でよいではないか？
+                    AppDispatcher.Invoke(() => ResetScalingMode());
                 }
                 _disposedValue = true;
             }

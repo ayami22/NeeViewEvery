@@ -1,24 +1,31 @@
-using NeeLaboratory.ComponentModel;
-using System;
-using System.Collections.Generic;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class EpubArchiveConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class EpubArchiveConfig : ObservableObject
     {
-        private bool _isEnabled = true;
-        private FileTypeCollection _supportFileTypes = new FileTypeCollection(".epub");
+        public static FileTypeCollection DefaultSupportFileTypes { get; } = new FileTypeCollection(".epub");
 
+
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
+
+
+        [PropertyMember]
         public bool IsEnabled
         {
-            get => _isEnabled;
-            set => SetProperty(ref _isEnabled, value);
+            get { return _isEnabled; }
+            set { SetProperty(ref _isEnabled, value); }
         }
 
+        [PropertyMember]
         public FileTypeCollection SupportFileTypes
         {
-            get => _supportFileTypes;
-            set => SetProperty(ref _supportFileTypes, value);
+            get { return _supportFileTypes; }
+            set { SetProperty(ref _supportFileTypes, value); }
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeView.Collections.Generic;
 using NeeView.Properties;
 using System;
@@ -9,7 +9,7 @@ using System.Linq;
 
 namespace NeeView
 {
-    public class FolderTreeModel : BindableBase
+    public class FolderTreeModel : ObservableObject
     {
         private readonly FolderList _folderList;
         private readonly ITreeViewNode? _rootQuickAccess;
@@ -69,6 +69,8 @@ namespace NeeView
         }
 
         public bool IsFocusAtOnce { get; set; }
+
+        public bool IsKeyboardFocusWithin { get; set; }
 
 
         public void SetSelectedItem(ITreeViewNode? node)
@@ -244,7 +246,7 @@ namespace NeeView
 
             parent.IsExpanded = true;
 
-            var item = parent.FirstOrDefault(e => e.Value.Path == path);
+            var item = parent.WithLock(e => e.Children.FirstOrDefault(e => e.Value.Path == path));
             if (item is null)
             {
                 item = new TreeListNode<QuickAccessEntry>(new QuickAccess(path));
@@ -440,7 +442,7 @@ namespace NeeView
             var parentNode = item.BookmarkSource;
 
             // TODO: 重複チェックはBookmarkCollectionで行うようにする
-            var node = parentNode.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == address);
+            var node = parentNode.WithLock(e => e.Children.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == address));
             if (node == null)
             {
                 var unit = BookMementoCollection.Current.Set(address);
@@ -574,16 +576,52 @@ namespace NeeView
                 return;
             }
 
+            SyncTree(path);
+        }
+
+        public void SyncBookmarkFolder(string place, bool isForce)
+        {
+            if (_rootBookmarkFolder is null)
+            {
+                return;
+            }
+
+            if (!isForce && this.SelectedItem is DirectoryNode selectedNode && selectedNode.Path == place)
+            {
+                return;
+            }
+
+            var path = new QueryPath(place);
+            if (path.Scheme == QueryScheme.Bookmark && path.Path is null)
+            {
+                SyncTree(_rootBookmarkFolder);
+            }
+            else
+            {
+                SyncTree(path);
+            }
+        }
+
+        private void SyncTree(QueryPath path)
+        {
             var node = GetDirectoryNode(path, true, true);
             if (node != null)
             {
-                var parent = node.Parent;
-                while (parent != null)
-                {
-                    parent.IsExpanded = true;
-                    parent = parent?.Parent;
-                }
+                SyncTree(node);
+            }
+        }
 
+        private void SyncTree(ITreeViewNode node)
+        {
+            var parent = node.Parent;
+            while (parent != null)
+            {
+                parent.IsExpanded = true;
+                parent = parent?.Parent;
+            }
+
+            if (!IsKeyboardFocusWithin)
+            {
                 SelectedItem = node;
                 SelectedItemChanged?.Invoke(this, EventArgs.Empty);
             }

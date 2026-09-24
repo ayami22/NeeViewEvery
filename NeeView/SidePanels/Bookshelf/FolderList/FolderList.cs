@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
 using NeeLaboratory.Linq;
 using NeeLaboratory.Threading;
@@ -21,7 +22,7 @@ namespace NeeView
     /// <summary>
     /// FolderList Model
     /// </summary>
-    public abstract partial class FolderList : BindableBase, IDisposable
+    public abstract partial class FolderList : ObservableObject, IDisposable
     {
         #region IsMoving (static)
 
@@ -79,10 +80,8 @@ namespace NeeView
         private FolderCollection? _folderCollection;
         private FolderItem? _selectedItem;
 
-        private readonly System.Threading.Lock _lock = new();
+        private readonly Lock _lock = new();
 
-        private double _areaWidth = double.PositiveInfinity;
-        private double _areaHeight = double.PositiveInfinity;
         private bool _isFocusAtOnce;
 
         private readonly DisposableCollection _disposables = new();
@@ -122,10 +121,9 @@ namespace NeeView
                     switch (e.Action)
                     {
                         case EntryCollectionChangedAction.Reset:
-                        case EntryCollectionChangedAction.Replace:
                             RefreshIcon(null);
                             break;
-                        case EntryCollectionChangedAction.Update:
+                        case EntryCollectionChangedAction.Replace:
                             break;
                         default:
                             if (e.Item?.Value is Bookmark bookmark)
@@ -142,21 +140,7 @@ namespace NeeView
 
             _disposables.Add(_folderListConfig.SubscribePropertyChanged(nameof(FolderListConfig.PanelListItemStyle), (s, e) =>
             {
-                RaisePropertyChanged(nameof(PanelListItemStyle));
-            }));
-
-            _disposables.Add(_folderListConfig.SubscribePropertyChanged(nameof(FolderListConfig.IsFolderTreeVisible), (s, e) =>
-            {
-                RaisePropertyChanged(nameof(IsFolderTreeVisible));
-                RaisePropertyChanged(nameof(FolderTreeAreaWidth));
-                RaisePropertyChanged(nameof(FolderTreeAreaHeight));
-            }));
-
-            _disposables.Add(_folderListConfig.SubscribePropertyChanged(nameof(FolderListConfig.FolderTreeLayout), (s, e) =>
-            {
-                RaisePropertyChanged(nameof(FolderTreeLayout));
-                RaisePropertyChanged(nameof(FolderTreeAreaWidth));
-                RaisePropertyChanged(nameof(FolderTreeAreaHeight));
+                OnPropertyChanged(nameof(PanelListItemStyle));
             }));
         }
 
@@ -193,6 +177,8 @@ namespace NeeView
         [Subscribable]
         public event EventHandler<FolderListSelectedChangedEventArgs>? SelectedChanged;
 
+
+        public virtual QueryPath RootPath => QueryPath.Root;
 
         /// <summary>
         /// 選択項目
@@ -292,113 +278,6 @@ namespace NeeView
         /// </summary>
         public bool IsPlaceValid => Place != null;
 
-
-        public bool IsFolderTreeVisible
-        {
-            get => _folderListConfig.IsFolderTreeVisible;
-            set => _folderListConfig.IsFolderTreeVisible = value;
-        }
-
-        public FolderTreeLayout FolderTreeLayout
-        {
-            get => FolderListConfig.FolderTreeLayout;
-            set => FolderListConfig.FolderTreeLayout = value;
-        }
-
-        /// <summary>
-        /// フォルダーツリーエリアの幅
-        /// </summary>
-        public double FolderTreeAreaWidth
-        {
-            get
-            {
-                if (this.IsFolderTreeVisible && this.FolderTreeLayout == FolderTreeLayout.Left)
-                {
-                    return _folderListConfig.FolderTreeAreaWidth;
-                }
-                else
-                {
-                    return 0.0;
-                }
-            }
-            set
-            {
-                if (this.IsFolderTreeVisible && this.FolderTreeLayout == FolderTreeLayout.Left)
-                {
-                    var width = Math.Max(Math.Min(value, _areaWidth - 32.0), 32.0 - 6.0);
-                    if (_folderListConfig.FolderTreeAreaWidth != width)
-                    {
-                        _folderListConfig.FolderTreeAreaWidth = width;
-                        RaisePropertyChanged();
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// フォルダーリストエリアの幅
-        /// クイックアクセスエリアの幅計算用
-        /// </summary>
-        public double AreaWidth
-        {
-            get { return _areaWidth; }
-            set
-            {
-                if (SetProperty(ref _areaWidth, value))
-                {
-                    // 再設定する
-                    FolderTreeAreaWidth = _folderListConfig.FolderTreeAreaWidth;
-                }
-            }
-        }
-
-        /// <summary>
-        /// フォルダーツリーエリアの高さ
-        /// </summary>
-        public double FolderTreeAreaHeight
-        {
-            get
-            {
-                if (this.IsFolderTreeVisible && this.FolderTreeLayout == FolderTreeLayout.Top)
-                {
-                    return _folderListConfig.FolderTreeAreaHeight;
-                }
-                else
-                {
-                    return 0.0;
-                }
-            }
-            set
-            {
-                if (this.IsFolderTreeVisible && this.FolderTreeLayout == FolderTreeLayout.Top)
-                {
-                    var height = Math.Max(Math.Min(value, _areaHeight - 32.0), 32.0 - 6.0);
-                    if (_folderListConfig.FolderTreeAreaHeight != height)
-                    {
-                        _folderListConfig.FolderTreeAreaHeight = height;
-                        RaisePropertyChanged();
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// フォルダーリストエリアの高さ
-        /// クイックアクセスエリアの高さ計算用
-        /// </summary>
-        public double AreaHeight
-        {
-            get { return _areaHeight; }
-            set
-            {
-                if (SetProperty(ref _areaHeight, value))
-                {
-                    // 再設定する
-                    FolderTreeAreaHeight = _folderListConfig.FolderTreeAreaHeight;
-                }
-            }
-        }
-
         // 現在の場所のフォルダーの並び順
         public FolderOrder FolderOrder
         {
@@ -461,12 +340,12 @@ namespace NeeView
             if (_disposedValue) return;
 
             CollectionChanged?.Invoke(this, EventArgs.Empty);
-            RaisePropertyChanged(nameof(FolderCollection));
-            RaisePropertyChanged(nameof(Place));
-            RaisePropertyChanged(nameof(IsPlaceValid));
-            RaisePropertyChanged(nameof(FolderOrder));
-            RaisePropertyChanged(nameof(IsFolderOrderEnabled));
-            RaisePropertyChanged(nameof(IsFolderSearchEnabled));
+            OnPropertyChanged(nameof(FolderCollection));
+            OnPropertyChanged(nameof(Place));
+            OnPropertyChanged(nameof(IsPlaceValid));
+            OnPropertyChanged(nameof(FolderOrder));
+            OnPropertyChanged(nameof(IsFolderOrderEnabled));
+            OnPropertyChanged(nameof(IsFolderSearchEnabled));
         }
 
         public virtual void IsVisibleChanged(bool isVisible)
@@ -494,7 +373,16 @@ namespace NeeView
         /// </summary>
         private void SavePlace(QueryPath? place, FolderItem? folder, int index)
         {
-            if (folder == null || place == null) return;
+            if (folder == null || place == null)
+            {
+                return;
+            }
+
+            //if (folder.Attributes.HasFlag(FolderItemAttribute.System))
+            //{
+            //    return;
+            //}
+
             Debug.Assert(folder.Place == place);
 
             _lastPlaceDictionary[place] = new FolderItemPosition(folder.TargetPath, index);
@@ -554,7 +442,7 @@ namespace NeeView
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
         /// <exception cref="NotImplementedException"></exception>
-        public async ValueTask WaitAsync(CancellationToken cancellationToken)
+        public async Task WaitAsync(CancellationToken cancellationToken)
         {
             await _busyLockEvent.WaitHandle.AsTask().WaitAsync(cancellationToken);
         }
@@ -566,20 +454,25 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            if (!CheckScheme(path))
-            {
-                return;
-            }
+            AppDispatcher.BeginInvoke(async () => await SetPlaceAsync(ValidateScheme(path), select, options));
+        }
 
-            AppDispatcher.BeginInvoke(async () => await SetPlaceAsync(path, select, options));
+        /// <summary>
+        /// フォルダーリストを空にする
+        /// </summary>
+        public void RequestPlaceClear()
+        {
+            if (_disposedValue) return;
+
+            AppDispatcher.BeginInvoke(async () => await SetPlaceAsync(QueryPath.None, null, FolderSetPlaceOption.None));
         }
 
         /// <summary>
         /// パスがサポートしているスキームであるか判定
         /// </summary>
-        protected virtual bool CheckScheme(QueryPath query)
+        protected virtual QueryPath ValidateScheme(QueryPath query)
         {
-            return true;
+            return query;
         }
 
 
@@ -593,7 +486,7 @@ namespace NeeView
         /// </summary>
         /// <param name="place">フォルダーパス</param>
         /// <param name="select">初期選択項目</param>
-        public async ValueTask SetPlaceAsync(QueryPath path, FolderItemPosition? select, FolderSetPlaceOption options)
+        public async Task SetPlaceAsync(QueryPath path, FolderItemPosition? select, FolderSetPlaceOption options)
         {
             if (_disposedValue) return;
 
@@ -602,12 +495,20 @@ namespace NeeView
                 return;
             }
 
-            path = path.ResolvePath().Normalize();
-
             using var busyLock = _busyLockEvent.CreateBusyLock();
 
             // 現在フォルダーの情報を記憶
             SavePlace(Place, SelectedItem, GetFolderItemIndex(SelectedItem));
+
+            // コレクション生成中ならばキャンセル
+            _updateFolderCancellationTokenSource?.Cancel();
+            _updateFolderCancellationTokenSource?.Dispose();
+            _updateFolderCancellationTokenSource = new CancellationTokenSource();
+            var token = _updateFolderCancellationTokenSource.Token;
+
+            using var busyScope = _busyCount.IncrementScoped();
+
+            path = await AsyncWrapper.ToAsync(() => path.ResolvePath().Normalize(), token);
 
             // 初期項目
             if (select == null)
@@ -619,12 +520,6 @@ namespace NeeView
             {
                 select = null;
             }
-
-            // コレクション生成中ならばキャンセル
-            _updateFolderCancellationTokenSource?.Cancel();
-            _updateFolderCancellationTokenSource?.Dispose();
-            _updateFolderCancellationTokenSource = new CancellationTokenSource();
-            var token = _updateFolderCancellationTokenSource.Token;
 
             // 更新が必要であれば、新しいFolderListBoxを作成する
             if (CheckFolderListUpdateIfNecessary(path, options))
@@ -690,7 +585,7 @@ namespace NeeView
         /// <summary>
         /// フォルダーリスト更新
         /// </summary>
-        public async ValueTask RefreshAsync(bool force, bool resetSearchEngine)
+        public async Task RefreshAsync(bool force, bool resetSearchEngine)
         {
             if (_disposedValue) return;
 
@@ -711,7 +606,7 @@ namespace NeeView
         /// 現在開いているフォルダーで更新(弱)
         /// e.isKeepPlaceが有効の場合、すでにリストに存在している場合は何もしない
         /// </summary>
-        public async ValueTask SyncWeak(FolderListSyncEventArgs e)
+        public async Task SyncWeak(FolderListSyncEventArgs e)
         {
             if (_disposedValue) return;
 
@@ -769,19 +664,27 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
-            var items = _folderCollection?.Items.Select(e => e.TargetPath.SimplePath).Where(e => e != null);
-            if (items is not null)
-            {
-                BookHistoryCollection.Current.Remove(items);
-            }
+            var dialog = new MessageDialog(TextResources.GetString("ClearHistoryInPlaceCommand"), TextResources.GetString("Bookshelf.HistoryDeleteAllDialog.Message"));
+            dialog.Commands.Add(UICommands.Delete);
+            dialog.Commands.Add(UICommands.Cancel);
 
-            RefreshIcon(null);
+            var result = dialog.ShowDialog();
+            if (result.IsPossible)
+            {
+                var items = _folderCollection?.Items.Select(e => e.TargetPath.SimplePath).Where(e => e != null);
+                if (items is not null)
+                {
+                    BookHistoryCollection.Current.Remove(items);
+                }
+
+                RefreshIcon(null);
+            }
         }
 
         #region MoveFolder
 
         // 次のフォルダーに移動
-        public async ValueTask NextFolder(bool isPrioritizeBookMove, BookLoadOption option = BookLoadOption.None)
+        public async Task NextFolder(bool isPrioritizeBookMove, BookLoadOption option = BookLoadOption.None)
         {
             if (_disposedValue) return;
 
@@ -804,7 +707,7 @@ namespace NeeView
         }
 
         // 前のフォルダーに移動
-        public async ValueTask PrevFolder(bool isPrioritizeBookMove, BookLoadOption option = BookLoadOption.None)
+        public async Task PrevFolder(bool isPrioritizeBookMove, BookLoadOption option = BookLoadOption.None)
         {
             if (_disposedValue) return;
 
@@ -827,7 +730,7 @@ namespace NeeView
         }
 
         // ランダムなフォルダーに移動
-        public async ValueTask RandomFolder(BookLoadOption option = BookLoadOption.None)
+        public async Task RandomFolder(BookLoadOption option = BookLoadOption.None)
         {
             if (_disposedValue) return;
 
@@ -853,7 +756,7 @@ namespace NeeView
         /// <summary>
         /// コマンドの「前のフォルダーに移動」「次のフォルダーへ移動」に対応
         /// </summary>
-        private async ValueTask<bool> MoveFolder(int direction, BookLoadOption options)
+        private async Task<bool> MoveFolder(int direction, BookLoadOption options)
         {
             var isCruise = IsCruise() && _folderCollection is not FolderSearchCollection;
             if (isCruise)
@@ -869,7 +772,7 @@ namespace NeeView
         /// <summary>
         /// 通常フォルダー移動
         /// </summary>
-        private async ValueTask<bool> MoveNextFolder(int direction, BookLoadOption options)
+        private async Task<bool> MoveNextFolder(int direction, BookLoadOption options)
         {
             if (_folderCollection is null) return false;
 
@@ -887,13 +790,13 @@ namespace NeeView
         /// <summary>
         /// ランダムフォルダー移動
         /// </summary>
-        private async ValueTask<bool> MoveRandomFolder(BookLoadOption options)
+        private async Task<bool> MoveRandomFolder(BookLoadOption options)
         {
             if (_folderCollection is null) return false;
 
             var currentBookAddress = BookOperation.Current.Book?.Path;
 
-            var items = _folderCollection.Where(e => !e.IsEmpty() && e.EntityPath.Scheme == QueryScheme.File && e.EntityPath.SimplePath != currentBookAddress);
+            var items = _folderCollection.Where(e => !e.IsSystem() && e.EntityPath.Scheme == QueryScheme.File && e.EntityPath.SimplePath != currentBookAddress);
             if (!items.Any())
             {
                 return false;
@@ -916,7 +819,7 @@ namespace NeeView
         /// <summary>
         /// 巡回フォルダー移動
         /// </summary>
-        private async ValueTask<bool> MoveCruiseFolder(int direction, BookLoadOption options)
+        private async Task<bool> MoveCruiseFolder(int direction, BookLoadOption options)
         {
             // TODO: NowLoad表示をどうしよう。BookHubに処理を移してそこで行う？
 
@@ -973,12 +876,11 @@ namespace NeeView
         /// <summary>
         /// 再帰フォルダーが既定の場所であるか
         /// </summary>
-        private static bool IsFolderRecursive(QueryPath? query)
+        private bool IsFolderRecursive(QueryPath? query)
         {
             if (query is null) return false;
 
-            var memento = FolderConfigCollection.Current.GetFolderParameter(query);
-            return memento.IsFolderRecursive;
+            return FolderConfigCollection.Current.IsFolderRecursive(query);
         }
 
         #endregion MoveFolder
@@ -988,7 +890,7 @@ namespace NeeView
         /// <summary>
         /// コレクション作成
         /// </summary>
-        public async ValueTask<FolderCollection?> CreateFixedFolderCollectionAsync(QueryPath path, bool isForce, CancellationToken token)
+        public async Task<FolderCollection?> CreateFixedFolderCollectionAsync(QueryPath path, bool isForce, CancellationToken token)
         {
             if (_disposedValue) return null;
 
@@ -1025,7 +927,7 @@ namespace NeeView
         /// <summary>
         /// コレクション作成
         /// </summary>
-        private async ValueTask<FolderCollection?> CreateFolderCollectionAsync(QueryPath path, bool isForce, CancellationToken token)
+        private async Task<FolderCollection?> CreateFolderCollectionAsync(QueryPath path, bool isForce, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -1037,7 +939,10 @@ namespace NeeView
             // 場所が変更された場合は検索初期化
             _searchEngine.ResetIfConditionChanged(path.SimplePath);
 
-            return await _folderCollectionFactory.CreateFolderCollectionAsync(path, true, IsSearchIncludeSubdirectories, token);
+            // 親項目を表示する？
+            var allowParent = Config.Current.System.IsParentDirectoryVisible && path with { Search = null } != RootPath;
+
+            return await _folderCollectionFactory.CreateFolderCollectionAsync(path, true, IsSearchIncludeSubdirectories, allowParent, token);
         }
 
         #endregion CreateFolderCollection
@@ -1067,9 +972,9 @@ namespace NeeView
 
             // TODO: コマンドKeyはクラス名から生成するように
             var command = CommandTable.Current.GetElement("ClearHistoryInPlace");
-            if (command.CanExecute(this, CommandArgs.Empty))
+            if (command.CanExecute(this, CommandArgs.Empty, false))
             {
-                command.Execute(this, CommandArgs.Empty);
+                command.Execute(this, CommandArgs.Empty, false);
             }
         }
 
@@ -1107,7 +1012,9 @@ namespace NeeView
 
             if (path is null) return;
 
-            await this.SetPlaceAsync(path, null, FolderSetPlaceOption.Focus | FolderSetPlaceOption.UpdateHistory);
+            var select = (path == Place?.GetParent()) ? new FolderItemPosition(Place) : null;
+            
+            await this.SetPlaceAsync(path, select, FolderSetPlaceOption.Focus | FolderSetPlaceOption.UpdateHistory);
 
             CloseBookIfNecessary();
         }
@@ -1146,15 +1053,7 @@ namespace NeeView
             CloseBookIfNecessary();
         }
 
-        public abstract void Sync();
-
-
-        public void ToggleFolderRecursive()
-        {
-            if (_disposedValue) return;
-
-            ToggleFolderRecursive_Executed();
-        }
+        public abstract Task SyncAsync();
 
         protected virtual void CloseBookIfNecessary()
         {
@@ -1198,6 +1097,7 @@ namespace NeeView
 
         #endregion
 
+
         /// <summary>
         /// ブックマークの変更監視
         /// </summary>
@@ -1211,11 +1111,37 @@ namespace NeeView
                 return;
             }
 
-            if (FolderCollection is not BookmarkFolderCollection folderCollection)
+            if (FolderCollection is BookmarkFolderCollection folderCollection)
             {
-                return;
+                BookmarkFolderCollection_BookmarkChanged(folderCollection, e);
             }
 
+            switch (e.Action)
+            {
+                case EntryCollectionChangedAction.Rename:
+                case EntryCollectionChangedAction.Replace:
+
+                    // Tag名、色の変更追従
+                    if (e.Item?.Value is BookmarkFolder)
+                    {
+                        RefreshIcon(null);
+                    }
+                    break;
+
+                case EntryCollectionChangedAction.Add:
+                case EntryCollectionChangedAction.Remove:
+
+                    // フォルダーが追加や削除された場合は Tag の再生成
+                    if (e.Item?.Value is BookmarkFolder)
+                    {
+                        RefreshIcon(null);
+                    }
+                    break;
+            }
+        }
+
+        private void BookmarkFolderCollection_BookmarkChanged(BookmarkFolderCollection folderCollection, BookmarkCollectionChangedEventArgs e)
+        { 
             switch (e.Action)
             {
                 case EntryCollectionChangedAction.Remove:
@@ -1455,7 +1381,10 @@ namespace NeeView
 
             if (next < 0 || next >= this.FolderCollection.Items.Count) return null;
 
-            return this.FolderCollection[next];
+            var nextItem = this.FolderCollection[next];
+            if (nextItem.IsSystem()) return null;
+
+            return nextItem;
         }
 
         internal int GetFolderItemIndex(FolderItem? item)
@@ -1467,7 +1396,6 @@ namespace NeeView
 
             return this.FolderCollection.Items.IndexOf(item);
         }
-
 
         /// <summary>
         /// フォルダーアイコンの表示更新
@@ -1535,7 +1463,7 @@ namespace NeeView
             if (!FolderCollection.FolderOrderClass.GetFolderOrderMap().ContainsKey(folderOrder)) return;
 
             this.FolderCollection.FolderParameter.FolderOrder = folderOrder;
-            RaisePropertyChanged(nameof(FolderOrder));
+            OnPropertyChanged(nameof(FolderOrder));
         }
 
         /// <summary>
@@ -1556,7 +1484,7 @@ namespace NeeView
 
             if (this.FolderCollection == null) return;
             SetFolderOrder(GetNextFolderOrder());
-            RaisePropertyChanged(nameof(FolderOrder));
+            OnPropertyChanged(nameof(FolderOrder));
         }
 
         public FolderOrder GetNextFolderOrder()
@@ -1569,7 +1497,7 @@ namespace NeeView
             return orders.ElementAt((index + 1) % orders.Count);
         }
 
-        public void ToggleFolderRecursive_Executed()
+        public void ToggleFolderRecursive()
         {
             if (_disposedValue) return;
 
@@ -1717,14 +1645,14 @@ namespace NeeView
             return select;
         }
 
-        public async ValueTask RemoveAsync(FolderItem item)
+        public async Task RemoveAsync(FolderItem item)
         {
             if (_disposedValue) return;
 
             await RemoveAsync(new FolderItem[] { item });
         }
 
-        public async ValueTask RemoveAsync(IEnumerable<FolderItem> items)
+        public async Task RemoveAsync(IEnumerable<FolderItem> items)
         {
             if (_disposedValue) return;
 
@@ -1745,10 +1673,10 @@ namespace NeeView
             }
         }
 
-        private async ValueTask RemoveFilesAsync(IEnumerable<FolderItem> items)
+        private async Task RemoveFilesAsync(IEnumerable<FolderItem> items)
         {
             if (!items.Any()) return;
-            if (items.Any(e => !FileIO.ExistsPath(e.TargetPath.SimplePath))) return;
+            if (items.Any(e => !FileIO.EntryExists(e.TargetPath.SimplePath))) return;
 
             FolderItem? next = null;
             FolderItem? currentBook = items.FirstOrDefault(e => e.TargetPath.SimplePath == BookHub.Current.Address);
@@ -1770,7 +1698,7 @@ namespace NeeView
             var removed = await ConfirmFileIO.DeleteAsync(entries, TextResources.GetString("FileDeleteBookDialog.Title"), null);
             if (removed && _folderCollection != null)
             {
-                var removes = items.Where(e => !FileIO.ExistsPath(e.TargetPath.SimplePath)).ToList();
+                var removes = items.Where(e => !FileIO.EntryExists(e.TargetPath.SimplePath)).ToList();
                 foreach (var item in removes)
                 {
                     _folderCollection.RequestDelete(item.TargetPath);

@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeView.Collections.Generic;
 using System;
 
@@ -9,7 +9,7 @@ namespace NeeView
     }
 
 
-    public class Bookmark : BindableBase, IBookmarkEntry, ICloneable
+    public class Bookmark : ObservableObject, IBookmarkEntry, ICloneable
     {
         private string? _name;
         private string _path;
@@ -36,13 +36,11 @@ namespace NeeView
                 if (SetProperty(ref _path, value))
                 {
                     _unit = null;
-                    RaisePropertyChanged(null);
+                    IsUnlinked = false;
+                    OnPropertyChanged("");
                 }
             }
         }
-
-        // NOTE: ver44.0 以降では未使用ですが、フォーマット互換性のために保持している。
-        public DateTime EntryTime { get; set; } = DateTime.Now;
 
         public string? RawName => _name;
 

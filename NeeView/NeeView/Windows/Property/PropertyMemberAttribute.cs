@@ -1,7 +1,11 @@
-﻿using NeeView.Properties;
+﻿using NeeLaboratory.Collection;
+using NeeView.Properties;
 using NeeView.Windows.Controls;
 using System;
+using System.Diagnostics;
 using System.Reflection;
+using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace NeeView.Windows.Property
 {
@@ -16,8 +20,19 @@ namespace NeeView.Windows.Property
         public bool HasDecimalPoint;
         public bool IsRegex;
         public Type? NoteConverter;
+        public Type? Reset;
+        public Orientation Orientation;
 
         public PropertyMemberAttribute() { }
+
+        public IProeprtyResetable? GetPropertyReset()
+        {
+            if (Reset is null) return null;
+
+            var resetable = Activator.CreateInstance(Reset) as IProeprtyResetable;
+            Debug.Assert(resetable is not null);
+            return resetable;
+        }
     }
 
     [AttributeUsage(AttributeTargets.Property)]
@@ -81,9 +96,31 @@ namespace NeeView.Windows.Property
 
         public PropertyPathAttribute() : base()
         {
+            Orientation = Orientation.Vertical;
         }
     }
 
+    [AttributeUsage(AttributeTargets.Property)]
+    public class PropertyIntegersAttribute : PropertyMemberAttribute
+    {
+        public int[]? Integers;
+        public Type? MapGenerator;
+
+        public PropertyIntegersAttribute() : base()
+        {
+        }
+
+        public IKeyValueListGenerator<int>? GetMapGenerator()
+        {
+            if (MapGenerator is null) return null;
+            return Activator.CreateInstance(MapGenerator) as IKeyValueListGenerator<int> ?? throw new InvalidOperationException($"Invalid type: {MapGenerator.FullName}");
+        }
+    }
+
+    public interface IKeyValueListGenerator<T>
+    {
+        KeyValuePairList<T, string> CreateMap();
+    }
 
     [AttributeUsage(AttributeTargets.Property)]
     public class PropertyStringsAttribute : PropertyMemberAttribute
@@ -94,6 +131,38 @@ namespace NeeView.Windows.Property
         {
         }
     }
+
+    [AttributeUsage(AttributeTargets.Property)]
+    public class PropertyColorAttribute : PropertyMemberAttribute
+    {
+        public Color? DefaultColor;
+        public Type? DefaultColorFactory;
+
+        public PropertyColorAttribute()
+        { 
+        }
+
+        public Color? GetDefaultColor()
+        {
+            if (DefaultColor.HasValue)
+            {
+                return DefaultColor;
+            }
+        
+            if (DefaultColorFactory is not null)
+            {
+                return (Activator.CreateInstance(DefaultColorFactory) as IColorFactory)?.CreateColor();
+            }
+
+            return null;
+        }
+    }
+
+    public interface IColorFactory
+    {
+        public Color CreateColor();
+    }
+
 
     public static class PropertyMemberAttributeExtensions
     {

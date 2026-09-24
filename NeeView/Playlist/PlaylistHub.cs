@@ -1,5 +1,6 @@
 ﻿//#define LOCAL_DEBUG
 
+using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Win32;
 using NeeLaboratory.ComponentModel;
 using NeeLaboratory.Generators;
@@ -20,7 +21,7 @@ namespace NeeView
 {
 
     [LocalDebug]
-    public partial class PlaylistHub : BindableBase
+    public partial class PlaylistHub : ObservableObject
     {
         static PlaylistHub() => Current = new PlaylistHub();
         public static PlaylistHub Current { get; }
@@ -30,6 +31,7 @@ namespace NeeView
         private Playlist _playlist = Playlist.Dummy;
         private int _playlistLockCount;
         private bool _isPlaylistDirty;
+        private bool _isHide;
 
         private PlaylistHub()
         {
@@ -67,11 +69,11 @@ namespace NeeView
         {
             get
             {
-                return Config.Current.Playlist.CurrentPlaylist;
+                return IsHide ? "" : Config.Current.Playlist.CurrentPlaylist;
             }
             set
             {
-                if (Config.Current.Playlist.CurrentPlaylist != value)
+                if (SelectedItem != value)
                 {
                     Config.Current.Playlist.CurrentPlaylist = value;
                 }
@@ -88,6 +90,18 @@ namespace NeeView
             get { return Config.Current.Playlist.IsCurrentBookFilterEnabled ? LoosePath.GetFileName(BookOperation.Current.Address) : null; }
         }
 
+        public bool IsHide
+        {
+            get { return _isHide; }
+            set
+            {
+                if (SetProperty(ref _isHide, value))
+                {
+                    OnPropertyChanged(nameof(SelectedItem));
+                }
+            }
+        }
+
 
         /// <summary>
         /// 初期化
@@ -96,7 +110,7 @@ namespace NeeView
         {
             if (SelectedItem != Config.Current.Playlist.DefaultPlaylist)
             {
-                if (!File.Exists(SelectedItem))
+                if (!FileIO.FileExists(SelectedItem))
                 {
                     SelectedItem = Config.Current.Playlist.DefaultPlaylist;
                 }
@@ -109,19 +123,19 @@ namespace NeeView
                 AddAllPlaylistToFileResolver();
             }
 
-            Config.Current.Playlist.AddPropertyChanged(nameof(PlaylistConfig.PlaylistFolder),
+            Config.Current.Playlist.SubscribePropertyChanged(nameof(PlaylistConfig.PlaylistFolder),
                 PlaylistFolder_Changed);
 
-            Config.Current.Playlist.AddPropertyChanged(nameof(PlaylistConfig.CurrentPlaylist),
-                (s, e) => RaisePropertyChanged(nameof(SelectedItem)));
+            Config.Current.Playlist.SubscribePropertyChanged(nameof(PlaylistConfig.CurrentPlaylist),
+                (s, e) => OnPropertyChanged(nameof(SelectedItem)));
 
-            Config.Current.Playlist.AddPropertyChanged(nameof(PlaylistConfig.IsCurrentBookFilterEnabled),
-                (s, e) => RaisePropertyChanged(nameof(FilterMessage)));
+            Config.Current.Playlist.SubscribePropertyChanged(nameof(PlaylistConfig.IsCurrentBookFilterEnabled),
+                (s, e) => OnPropertyChanged(nameof(FilterMessage)));
 
             BookOperation.Current.BookChanged +=
-                (s, e) => RaisePropertyChanged(nameof(FilterMessage));
+                (s, e) => OnPropertyChanged(nameof(FilterMessage));
 
-            this.AddPropertyChanged(nameof(SelectedItem),
+            this.SubscribePropertyChanged(nameof(SelectedItem),
                 (s, e) => SelectedItemChanged());
 
             SetPlaylist(LoadPlaylist(this.SelectedItem));
@@ -136,7 +150,7 @@ namespace NeeView
             UpdatePlaylistCollection(keepSelectedItem: false);
 
             this.SelectedItem = DefaultPlaylist;
-            RaisePropertyChanged(nameof(SelectedItem));
+            OnPropertyChanged(nameof(SelectedItem));
 
             UpdatePlaylist();
         }
@@ -179,7 +193,7 @@ namespace NeeView
                         items.Add(Config.Current.Playlist.DefaultPlaylist);
                     }
                     var directory = new DirectoryInfo(System.IO.Path.GetFullPath(Config.Current.Playlist.PlaylistFolder));
-                    if (directory.Exists)
+                    if (FileIO.Exists(directory))
                     {
                         var files = directory.GetFiles("*.nvpls")
                             .Select(e => e.FullName)
@@ -217,7 +231,7 @@ namespace NeeView
 
                 //this.PlaylistFiles = items;
                 _playlistCollection = items;
-                RaisePropertyChanged(nameof(PlaylistFiles));
+                OnPropertyChanged(nameof(PlaylistFiles));
             }
             finally
             {
@@ -246,6 +260,11 @@ namespace NeeView
 
         private Playlist LoadPlaylist(string path)
         {
+            if (string.IsNullOrEmpty(path))
+            {
+                return Playlist.Dummy;
+            }
+
             bool isCreateNewFile = path != DefaultPlaylist;
             return Playlist.Load(path, isCreateNewFile);
         }
@@ -297,11 +316,11 @@ namespace NeeView
         /// <returns></returns>
         private string GetReloadPlaylistPath(string path)
         {
-            if (File.Exists(SelectedItem))
+            if (FileIO.FileExists(SelectedItem))
             {
                 return SelectedItem;
             }
-            if (File.Exists(path))
+            if (FileIO.FileExists(path))
             {
                 return path;
             }
@@ -313,10 +332,11 @@ namespace NeeView
             if (_playlist == value) return;
 
             DetachPlaylistEvents(_playlist);
+            _playlist.ClearCache();
             _playlist = value;
             AttachPlaylistEvents(_playlist);
 
-            RaisePropertyChanged(nameof(Playlist));
+            OnPropertyChanged(nameof(Playlist));
             PlaylistCollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
         }
 
@@ -343,7 +363,7 @@ namespace NeeView
         {
             if (string.IsNullOrEmpty(NewPlaylist))
             {
-                new MessageDialog(TextResources.GetString("PlaylistErrorDialog.FolderIsNotSet"), TextResources.GetString("Word.Error")).ShowDialog();
+                new MessageDialog(TextResources.GetString("Word.Error"), TextResources.GetString("PlaylistErrorDialog.FolderIsNotSet")).ShowDialog();
                 return;
             }
 
@@ -367,10 +387,10 @@ namespace NeeView
             return SelectedItem != null && SelectedItem != DefaultPlaylist;
         }
 
-        public async ValueTask DeleteAsync()
+        public async Task DeleteAsync()
         {
             if (!CanDelete()) return;
-            if (!File.Exists(SelectedItem)) return;
+            if (!FileIO.FileExists(SelectedItem)) return;
 
             var entry = ArchiveEntryUtility.CreateTemporaryEntry(SelectedItem);
             bool isSucceed = await ConfirmFileIO.DeleteAsync(entry, TextResources.GetString("Playlist.DeleteDialog.Title"), null);
@@ -499,7 +519,7 @@ namespace NeeView
 
         #region Playlist Controls
 
-        public async ValueTask DeleteInvalidItemsAsync()
+        public async Task DeleteInvalidItemsAsync()
         {
             await PlaylistService.DeleteInvalidItemsAsync(_playlist, CancellationToken.None);
         }

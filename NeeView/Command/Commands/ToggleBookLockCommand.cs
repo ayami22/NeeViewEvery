@@ -1,6 +1,4 @@
 ﻿using NeeView.Properties;
-using System;
-using System.Globalization;
 using System.Windows.Data;
 
 
@@ -12,29 +10,26 @@ namespace NeeView
         {
             this.Group = TextResources.GetString("CommandGroup.BookMove");
             this.IsShowMessage = true;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(BookHub.IsBookLocked)) { Source = BookHub.Current, Mode = BindingMode.OneWay };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return BookHub.Current.IsBookLocked ? TextResources.GetString("ToggleBookLockCommand.Off") : TextResources.GetString("ToggleBookLockCommand.On");
+            var state = CommandElementTools.GetState(e, BookHub.Current.IsBookLocked);
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
-            {
-                BookHub.Current.IsBookLocked = Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture);
-            }
-            else
-            {
-                BookHub.Current.IsBookLocked = !BookHub.Current.IsBookLocked;
-            }
+            var state = CommandElementTools.GetState(e, BookHub.Current.IsBookLocked);
+            BookHub.Current.IsBookLocked = state;
         }
     }
 }

@@ -1,47 +1,73 @@
-﻿using Microsoft.Expression.Media.Effects;
+﻿using Generator.Equals;
+using Microsoft.Expression.Media.Effects;
 using NeeView.Windows.Property;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media.Effects;
 
 namespace NeeView.Effects
 {
-    public class RippleEffectUnit : EffectUnit
+    [Equatable(Explicit = true)]
+    public partial class RippleEffectUnit : EffectUnit
     {
-        private static readonly RippleEffect _effect = new();
-        public override Effect GetEffect() => _effect;
-
+        [DefaultEquality] private Point _center = new(0.5, 0.5);
+        [DefaultEquality] private double _frequency = 40.0;
+        [DefaultEquality] private double _magnitude = 0.1;
+        [DefaultEquality] private double _phase = 10.0;
 
         [PropertyMember]
         [DefaultValue(typeof(Point), "0.5,0.5")]
         public Point Center
         {
-            get { return _effect.Center; }
-            set { if (_effect.Center != value) { _effect.Center = value; RaiseEffectPropertyChanged(); } }
+            get => _center;
+            set => SetProperty(ref _center, AppMath.Round(value));
         }
 
         [PropertyRange(0, 100)]
         [DefaultValue(40)]
         public double Frequency
         {
-            get { return _effect.Frequency; }
-            set { if (_effect.Frequency != value) { _effect.Frequency = value; RaiseEffectPropertyChanged(); } }
+            get => _frequency;
+            set => SetProperty(ref _frequency, AppMath.Round(value));
         }
 
         [PropertyRange(0, 1)]
         [DefaultValue(0.1)]
         public double Magnitude
         {
-            get { return _effect.Magnitude; }
-            set { if (_effect.Magnitude != value) { _effect.Magnitude = value; RaiseEffectPropertyChanged(); } }
+            get => _magnitude;
+            set => SetProperty(ref _magnitude, AppMath.Round(value));
         }
 
         [PropertyRange(0, 100)]
         [DefaultValue(10)]
         public double Phase
         {
-            get { return _effect.Phase; }
-            set { if (_effect.Phase != value) { _effect.Phase = value; RaiseEffectPropertyChanged(); } }
+            get => _phase;
+            set => SetProperty(ref _phase, AppMath.Round(value));
+        }
+    }
+
+
+    public class RippleEffectAdapter : EffectAdapter
+    {
+        private readonly RippleEffect _effect = new();
+        private readonly RippleEffectUnit _source;
+
+        public override Effect Effect => _effect;
+        public override EffectUnit Source => _source;
+
+        public RippleEffectAdapter(RippleEffectUnit source)
+        {
+            _source = source;
+
+            BindingOperations.SetBinding(_effect, RippleEffect.CenterProperty, new Binding(nameof(RippleEffectUnit.Center)) { Source = _source });
+            BindingOperations.SetBinding(_effect, RippleEffect.FrequencyProperty, new Binding(nameof(RippleEffectUnit.Frequency)) { Source = _source });
+            BindingOperations.SetBinding(_effect, RippleEffect.MagnitudeProperty, new Binding(nameof(RippleEffectUnit.Magnitude)) { Source = _source });
+            BindingOperations.SetBinding(_effect, RippleEffect.PhaseProperty, new Binding(nameof(RippleEffectUnit.Phase)) { Source = _source });
+
+            _source.RaisePropertyChangedAll();
         }
     }
 }

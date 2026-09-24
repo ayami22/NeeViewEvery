@@ -67,7 +67,7 @@ namespace NeeView
             return null;
         }
 
-        private async ValueTask DeleteAsync(AsyncLock asyncLock, CancellationToken token)
+        private async Task DeleteAsync(AsyncLock asyncLock, CancellationToken token)
         {
             LocalDebug.WriteLine($"Start task: {_path}");
 
@@ -134,7 +134,7 @@ namespace NeeView
                         {
                             using (await asyncLock.LockAsync(token))
                             {
-                                FileIO.Replace(tempFilename, _path, null);
+                                FileIO.ReplaceWithEvent(tempFilename, _path, null);
                             }
                             break;
                         }
@@ -163,7 +163,7 @@ namespace NeeView
             {
                 LocalDebug.WriteLine($"Exception: {ex.Message}");
 
-                if (File.Exists(tempFilename))
+                if (FileIO.FileExists(tempFilename))
                 {
                     File.Delete(tempFilename);
                 }
@@ -173,9 +173,9 @@ namespace NeeView
             }
         }
 
-        private static async ValueTask CopyAsync(string src, string dst, CancellationToken token)
+        private static async Task CopyAsync(string src, string dst, CancellationToken token)
         {
-            using var sourceStream = File.Open(src, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var sourceStream = FileIO.Open(src, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var destinationStream = File.Create(dst);
             await sourceStream.CopyToAsync(destinationStream, token);
             await destinationStream.FlushAsync(token);

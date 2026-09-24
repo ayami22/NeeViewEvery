@@ -1,4 +1,5 @@
-﻿using NeeView.Properties;
+﻿using NeeLaboratory.Text;
+using NeeView.Properties;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -25,20 +26,20 @@ namespace NeeView
         /// <returns></returns>
         public static ArchiveEntry CreateTemporaryEntry(string path)
         {
-            return StaticFolderArchive.Default.CreateArchiveEntry(path, ArchiveHint.None, true);
+            return StaticFolderArchive.Default.CreateTempArchiveEntry(path, ArchiveHint.None);
         }
 
 
         /// <summary>
         /// パスから完全なArchiveEntryを作成
         /// </summary>
-        public static async ValueTask<ArchiveEntry> CreateAsync(string path, ArchiveHint archiveHint, bool decrypt, CancellationToken token)
+        public static async Task<ArchiveEntry> CreateAsync(string path, ArchiveHint archiveHint, bool decrypt, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
             var query = new QueryPath(path);
 
-            if (File.Exists(path) || Directory.Exists(path))
+            if (FileIO.EntryExists(path))
             {
                 return StaticFolderArchive.Default.CreateArchiveEntry(path, archiveHint);
             }
@@ -53,7 +54,7 @@ namespace NeeView
                     {
                         archivePath = LoosePath.Combine(archivePath, part);
 
-                        if (File.Exists(archivePath))
+                        if (FileIO.FileExists(archivePath))
                         {
                             var archive = await ArchiveManager.Current.CreateArchiveAsync(StaticFolderArchive.Default.CreateArchiveEntry(archivePath, archiveHint), false, token);
                             var entries = await archive.GetEntriesAsync(decrypt, token);
@@ -90,7 +91,7 @@ namespace NeeView
         /// アーカイブ内のエントリーを返す。
         /// 入れ子になったアーカイブの場合、再帰処理する。
         /// </summary>
-        private static async ValueTask<ArchiveEntry> CreateInnerAsync(Archive archive, string entryName, bool decrypt, CancellationToken token)
+        private static async Task<ArchiveEntry> CreateInnerAsync(Archive archive, string entryName, bool decrypt, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -123,7 +124,7 @@ namespace NeeView
         /// </summary>
         /// <param name="source">対象のエントリ</param>
         /// <param name="depth">検索範囲</param>
-        public static async ValueTask<ArchiveEntry?> CreateFirstImageArchiveEntryAsync(ArchiveEntry source, string fileName, int depth, bool decrypt, CancellationToken token)
+        public static async Task<ArchiveEntry?> CreateFirstImageArchiveEntryAsync(ArchiveEntry source, IStringMatch? match, int depth, bool decrypt, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -153,9 +154,9 @@ namespace NeeView
                 entries = EntrySort.SortEntries(entries, PageSortMode.FileName).ToList();
 
                 // 指定ファイル名を取得
-                if (!string.IsNullOrEmpty(fileName))
+                if (match is not null)
                 {
-                    var thumb = entries.FirstOrDefault(e => string.Compare(e.EntryLastName, fileName, StringComparison.OrdinalIgnoreCase) == 0);
+                    var thumb = entries.FirstOrDefault(e => match.IsMatch(e.EntryLastName));
                     if (thumb != null)
                     {
                         thumb.Attributes |= ArchiveEntryAttributes.SpecifiedBookThumbnail;
@@ -175,7 +176,7 @@ namespace NeeView
                     // NOTE: 検索サブディレクトリ数も depth で制限
                     foreach (var entry in entries.Where(e => e.IsArchive()).Take(depth))
                     {
-                        select = await CreateFirstImageArchiveEntryAsync(entry, fileName, depth - 1, decrypt, token);
+                        select = await CreateFirstImageArchiveEntryAsync(entry, match, depth - 1, decrypt, token);
                         if (select != null)
                         {
                             return select;
@@ -201,7 +202,7 @@ namespace NeeView
         /// <param name="path"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public static async ValueTask<bool> ExistsAsync(string path, bool decrypt, CancellationToken token)
+        public static async Task<bool> ExistsAsync(string path, bool decrypt, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -224,7 +225,7 @@ namespace NeeView
         /// <returns></returns>
         public static string? GetExistDirectoryName(string path)
         {
-            if (Directory.Exists(path))
+            if (FileIO.DirectoryExists(path))
             {
                 return path;
             }
@@ -232,7 +233,7 @@ namespace NeeView
             while (!string.IsNullOrEmpty(path))
             {
                 path = LoosePath.GetDirectoryName(path);
-                if (Directory.Exists(path))
+                if (FileIO.DirectoryExists(path))
                 {
                     return path;
                 }
@@ -248,7 +249,7 @@ namespace NeeView
         /// <returns></returns>
         public static string? GetExistEntryName(string path)
         {
-            if (Directory.Exists(path) || File.Exists(path))
+            if (FileIO.EntryExists(path))
             {
                 return path;
             }
@@ -256,7 +257,7 @@ namespace NeeView
             while (!string.IsNullOrEmpty(path))
             {
                 path = LoosePath.GetDirectoryName(path);
-                if (Directory.Exists(path) || File.Exists(path))
+                if (FileIO.EntryExists(path))
                 {
                     return path;
                 }
@@ -271,7 +272,7 @@ namespace NeeView
         /// <param name="entries">エントリ群</param>
         /// <param name="token"></param>
         /// <returns>実体化されたファイルパス</returns>
-        public static async ValueTask<List<string>> RealizeArchiveEntry(IEnumerable<ArchiveEntry> entries, CancellationToken token)
+        public static async Task<List<string>> RealizeArchiveEntry(IEnumerable<ArchiveEntry> entries, CancellationToken token)
         {
             var archivePolicy = Config.Current.System.ArchiveCopyPolicy.LimitedRealization();
             return await RealizeArchiveEntry(entries, archivePolicy, token);
@@ -284,7 +285,7 @@ namespace NeeView
         /// <param name="archivePolicy">実ファイルでなくアーカイブエントリである場合の方針</param>
         /// <param name="token"></param>
         /// <returns>実体化されたファイルパス</returns>
-        public static async ValueTask<List<string>> RealizeArchiveEntry(IEnumerable<ArchiveEntry> entries, ArchivePolicy archivePolicy, CancellationToken token)
+        public static async Task<List<string>> RealizeArchiveEntry(IEnumerable<ArchiveEntry> entries, ArchivePolicy archivePolicy, CancellationToken token)
         {
             var paths = new List<string>();
             foreach (var entry in entries)

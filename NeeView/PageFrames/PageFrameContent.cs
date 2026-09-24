@@ -86,6 +86,8 @@ namespace NeeView.PageFrames
         public PageFrameContent(ViewContentFactory viewContentFactory, PageFrameContext context, PageFrame pageFrame, Page? nextPage, PageFrameActivity activity, PageFrameTransformAccessor transform, LoupeTransformContext loupeContext, BaseScaleTransform baseScaleTransform, ContentSizeCalculator calculator)
         {
             _canvas = new Canvas();
+            _canvas.Name = "PageFrameContent_Canvas";
+
             _canvas.RenderTransform = _viewTransform;
 
             _contentCanvas = new Canvas();
@@ -187,6 +189,9 @@ namespace NeeView.PageFrames
         public BaseScaleTransform BaseScaleTransform => _baseScaleTransform;
 
         public bool IsStaticFrame => _context.IsStaticFrame;
+
+        public HorizontalAlignment HorizontalOrigin { get; set; } = HorizontalAlignment.Center;
+        public VerticalAlignment VerticalOrigin { get; set; } = VerticalAlignment.Center;
 
 
         protected virtual void Dispose(bool disposing)
@@ -295,7 +300,7 @@ namespace NeeView.PageFrames
 
             foreach ((var viewContent, var element) in _viewContents.Zip(_pageFrame.Elements))
             {
-                viewContent.SetSource(element, CreateElementScale(), isForce);
+                viewContent.SetSource(element, CreateElementScale(), _pageFrame.Angle, isForce);
             }
             UpdateTransform();
             UpdateElementLayout();
@@ -437,7 +442,7 @@ namespace NeeView.PageFrames
 
                 foreach (var viewContent in _viewContents)
                 {
-                    viewContent.SetSource(viewContent.Element, scale, false);
+                    viewContent.SetSource(viewContent.Element, scale, _pageFrame.Angle, false);
                     //viewContent.SetRenderScale(scale);
                 }
             }
@@ -448,7 +453,7 @@ namespace NeeView.PageFrames
             var scale = CreateElementScale();
             foreach (var viewContent in _viewContents)
             {
-                viewContent.SetSource(viewContent.Element, scale, false);
+                viewContent.SetSource(viewContent.Element, scale, _pageFrame.Angle, false);
             }
         }
 

@@ -24,16 +24,17 @@ namespace NeeView
         /// <param name="playlist"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public static async ValueTask DeleteInvalidItemsAsync(Playlist playlist, CancellationToken token)
+        public static async Task DeleteInvalidItemsAsync(Playlist playlist, CancellationToken token)
         {
             var jobOperation = ProcessJobEngine.Current.AddJob(Resolve);
             int unlinkedCount = await jobOperation.WaitAsync(token);
 
+            playlist.IsDirty = true;
             playlist.DelaySave();
 
             if (unlinkedCount > 0)
             {
-                var dialog = new MessageDialog(TextResources.GetFormatString("DeleteItemsDialog.Message", unlinkedCount), TextResources.GetString("DeleteInvalidPlaylistItemDialog.Title"));
+                var dialog = new MessageDialog(TextResources.GetString("DeleteInvalidPlaylistItemDialog.Title"), TextResources.GetFormatString("DeleteItemsDialog.Message", unlinkedCount));
                 dialog.Commands.AddRange(UICommands.OKCancel);
                 var result = dialog.ShowDialog();
                 if (result.IsPossible)
@@ -44,11 +45,11 @@ namespace NeeView
             }
             else
             {
-                var dialog = new MessageDialog(TextResources.GetString("NoDeleteItemsDialog.Message"), TextResources.GetString("NoDeleteInvalidPlaylistItemDialog.Title"));
+                var dialog = new MessageDialog(TextResources.GetString("NoDeleteInvalidPlaylistItemDialog.Title"), TextResources.GetString("NoDeleteItemsDialog.Message"));
                 dialog.ShowDialog();
             }
 
-            async ValueTask<int> Resolve(IProgress<ProgressContext>? progress, CancellationToken token)
+            async Task<int> Resolve(IProgress<ProgressContext>? progress, CancellationToken token)
             {
                 _removeUnlinkedCancellationTokenSource?.Cancel();
                 _removeUnlinkedCancellationTokenSource = new CancellationTokenSource();

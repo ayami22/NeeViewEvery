@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.PageFrames;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -9,7 +10,7 @@ namespace NeeView
     /// <summary>
     /// ページタイトル
     /// </summary>
-    public class PageTitle : BindableBase
+    public class PageTitle : ObservableObject
     {
         static PageTitle() => Current = new PageTitle();
         public static PageTitle Current { get; }
@@ -20,7 +21,6 @@ namespace NeeView
 
         private readonly BookHub _bookHub;
         private readonly PageFrameBoxPresenter _presenter;
-        private readonly TitleStringService _titleStringService;
         private readonly TitleString _titleString;
 
 
@@ -28,10 +28,9 @@ namespace NeeView
         {
             _bookHub = BookHub.Current;
             _presenter = MainViewComponent.Current.PageFrameBoxPresenter;
-            _titleStringService = TitleStringService.Default;
 
-            _titleString = new TitleString(_titleStringService);
-            _titleString.AddPropertyChanged(nameof(TitleString.Title), TitleString_TitleChanged);
+            _titleString = new TitleString();
+            _titleString.SubscribePropertyChanged(nameof(TitleString.Title), TitleString_TitleChanged);
 
             _presenter.ViewContentChanged += (s, e) =>
             {

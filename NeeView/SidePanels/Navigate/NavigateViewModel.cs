@@ -1,6 +1,7 @@
-﻿using NeeLaboratory;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory;
 using NeeLaboratory.ComponentModel;
-using NeeLaboratory.Windows.Input;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
@@ -13,7 +14,7 @@ namespace NeeView
     /// <summary>
     /// Navigate : ViewModel
     /// </summary>
-    public class NavigateViewModel : BindableBase
+    public partial class NavigateViewModel : ObservableObject
     {
         private readonly NavigateModel _model;
 
@@ -27,17 +28,16 @@ namespace NeeView
             Config.Current.View.PropertyChanged += ViewConfig_PropertyChanged;
             Config.Current.Navigator.PropertyChanged += NavigatorConfig_PropertyChanged;
 
-            RotateLeftCommand = new RelayCommand(_model.RotateLeft);
-            RotateRightCommand = new RelayCommand(_model.RotateRight);
-            RotateResetCommand = new RelayCommand(_model.RotateReset);
-            ScaleDownCommand = new RelayCommand(_model.ScaleDown);
-            ScaleUpCommand = new RelayCommand(_model.ScaleUp);
-            ScaleResetCommand = new RelayCommand(_model.ScaleReset);
-            StretchCommand = new RelayCommand(_model.Stretch);
-
             MoreMenuDescription = new NavigateMoreMenuDescription();
+
+            Config.Current.SlideShow.SubscribePropertyChanged(nameof(SlideShowConfig.SlideShowInterval), (s, e) =>
+            {
+                OnPropertyChanged(nameof(SlideShowInterval));
+            });
         }
 
+        public SlideShowConfig SlideShowConfig => Config.Current.SlideShow;
+        public SlideShow SlideShow => SlideShow.Current;
 
         public bool IsVisibleThumbnail
         {
@@ -53,6 +53,12 @@ namespace NeeView
         public bool IsVisibleControlBar
         {
             get => Config.Current.Navigator.IsVisibleControlBar;
+        }
+
+        public double SlideShowInterval
+        {
+            get => Config.Current.SlideShow.SlideShowInterval;
+            set => Config.Current.SlideShow.SlideShowInterval = value;
         }
 
         public double Angle
@@ -183,26 +189,58 @@ namespace NeeView
 
         public double BaseScale
         {
-            get => Config.Current.BookSetting.BaseScale * 100.0;
-            set => Config.Current.BookSetting.BaseScale = value / 100.0;
+            get => _model.BaseScale * 100.0;
+            set => _model.BaseScale = value / 100.0;
         }
 
         public double SliderBaseScale
         {
-            get => Config.Current.BookSetting.BaseScale * 100.0;
-            set => Config.Current.BookSetting.BaseScale = MathUtility.Snap(value, SliderBaseScale, 100.0, 10.0) / 100.0;
+            get => _model.BaseScale * 100.0;
+            set => _model.BaseScale = MathUtility.Snap(value, SliderBaseScale, 100.0, 10.0) / 100.0;
         }
 
 
-        public RelayCommand RotateLeftCommand { get; private set; }
-        public RelayCommand RotateRightCommand { get; private set; }
-        public RelayCommand RotateResetCommand { get; private set; }
-        public RelayCommand ScaleDownCommand { get; private set; }
-        public RelayCommand ScaleUpCommand { get; private set; }
-        public RelayCommand ScaleResetCommand { get; private set; }
-        public RelayCommand StretchCommand { get; private set; }
+        [RelayCommand]
+        private void RotateLeft()
+        {
+            _model.RotateLeft();
+        }
 
+        [RelayCommand]
+        private void RotateRight()
+        {
+            _model.RotateRight();
+        }
 
+        [RelayCommand]
+        private void RotateReset()
+        {
+            _model.RotateReset();
+        }
+
+        [RelayCommand]
+        private void ScaleDown()
+        {
+            _model.ScaleDown();
+        }
+
+        [RelayCommand]
+        private void ScaleUp()
+        {
+            _model.ScaleUp();
+        }
+
+        [RelayCommand]
+        private void ScaleReset()
+        {
+            _model.ScaleReset();
+        }
+
+        [RelayCommand]
+        private void Stretch()
+        {
+            _model.Stretch();
+        }
 
         private void Model_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
@@ -210,42 +248,42 @@ namespace NeeView
             {
                 case null:
                 case "":
-                    RaisePropertyChanged("");
+                    OnPropertyChanged("");
                     break;
                 case nameof(DragTransform.Angle):
-                    RaisePropertyChanged(nameof(Angle));
-                    RaisePropertyChanged(nameof(SliderAngle));
+                    OnPropertyChanged(nameof(Angle));
+                    OnPropertyChanged(nameof(SliderAngle));
                     break;
                 case nameof(DragTransform.Scale):
-                    RaisePropertyChanged(nameof(Scale));
-                    RaisePropertyChanged(nameof(ScaleLog));
+                    OnPropertyChanged(nameof(Scale));
+                    OnPropertyChanged(nameof(ScaleLog));
                     break;
                 case nameof(DragTransform.IsFlipHorizontal):
-                    RaisePropertyChanged(nameof(IsFlipHorizontal));
+                    OnPropertyChanged(nameof(IsFlipHorizontal));
                     break;
                 case nameof(DragTransform.IsFlipVertical):
-                    RaisePropertyChanged(nameof(IsFlipVertical));
+                    OnPropertyChanged(nameof(IsFlipVertical));
                     break;
                 case nameof(NavigateModel.IsRotateStretchEnabled):
-                    RaisePropertyChanged(nameof(IsRotateStretchEnabled));
+                    OnPropertyChanged(nameof(IsRotateStretchEnabled));
                     break;
                 case nameof(NavigateModel.IsKeepAngle):
-                    RaisePropertyChanged(nameof(IsKeepAngle));
+                    OnPropertyChanged(nameof(IsKeepAngle));
                     break;
                 case nameof(NavigateModel.IsKeepAngleBooks):
-                    RaisePropertyChanged(nameof(IsKeepAngleBooks));
+                    OnPropertyChanged(nameof(IsKeepAngleBooks));
                     break;
                 case nameof(NavigateModel.IsKeepScale):
-                    RaisePropertyChanged(nameof(IsKeepScale));
+                    OnPropertyChanged(nameof(IsKeepScale));
                     break;
                 case nameof(NavigateModel.IsKeepScaleBooks):
-                    RaisePropertyChanged(nameof(IsKeepScaleBooks));
+                    OnPropertyChanged(nameof(IsKeepScaleBooks));
                     break;
                 case nameof(NavigateModel.IsKeepFlip):
-                    RaisePropertyChanged(nameof(IsKeepFlip));
+                    OnPropertyChanged(nameof(IsKeepFlip));
                     break;
                 case nameof(NavigateModel.IsKeepFlipBooks):
-                    RaisePropertyChanged(nameof(IsKeepFlipBooks));
+                    OnPropertyChanged(nameof(IsKeepFlipBooks));
                     break;
             }
         }
@@ -256,16 +294,16 @@ namespace NeeView
             {
                 case null:
                 case "":
-                    RaisePropertyChanged("");
+                    OnPropertyChanged("");
                     break;
 
                 case nameof(BookSettingConfig.AutoRotate):
-                    RaisePropertyChanged(nameof(AutoRotate));
+                    OnPropertyChanged(nameof(AutoRotate));
                     break;
 
                 case nameof(BookSettingConfig.BaseScale):
-                    RaisePropertyChanged(nameof(BaseScale));
-                    RaisePropertyChanged(nameof(SliderBaseScale));
+                    OnPropertyChanged(nameof(BaseScale));
+                    OnPropertyChanged(nameof(SliderBaseScale));
                     break;
             }
         }
@@ -276,27 +314,27 @@ namespace NeeView
             {
                 case null:
                 case "":
-                    RaisePropertyChanged("");
+                    OnPropertyChanged("");
                     break;
 
                 case nameof(ViewConfig.AllowFileContentAutoRotate):
-                    RaisePropertyChanged(nameof(AllowFileContentAutoRotate));
+                    OnPropertyChanged(nameof(AllowFileContentAutoRotate));
                     break;
 
                 case nameof(ViewConfig.StretchMode):
-                    RaisePropertyChanged(nameof(StretchMode));
+                    OnPropertyChanged(nameof(StretchMode));
                     break;
 
                 case nameof(ViewConfig.AllowStretchScaleUp):
-                    RaisePropertyChanged(nameof(AllowStretchScaleUp));
+                    OnPropertyChanged(nameof(AllowStretchScaleUp));
                     break;
 
                 case nameof(ViewConfig.AllowStretchScaleDown):
-                    RaisePropertyChanged(nameof(AllowStretchScaleDown));
+                    OnPropertyChanged(nameof(AllowStretchScaleDown));
                     break;
 
                 case nameof(ViewConfig.IsBaseScaleEnabled):
-                    RaisePropertyChanged(nameof(IsBaseScaleEnabled));
+                    OnPropertyChanged(nameof(IsBaseScaleEnabled));
                     break;
             }
         }
@@ -307,19 +345,19 @@ namespace NeeView
             {
                 case null:
                 case "":
-                    RaisePropertyChanged("");
+                    OnPropertyChanged("");
                     break;
 
                 case nameof(NavigatorConfig.IsVisibleThumbnail):
-                    RaisePropertyChanged(nameof(IsVisibleThumbnail));
+                    OnPropertyChanged(nameof(IsVisibleThumbnail));
                     break;
 
                 case nameof(NavigatorConfig.ThumbnailHeight):
-                    RaisePropertyChanged(nameof(ThumbnailHeight));
+                    OnPropertyChanged(nameof(ThumbnailHeight));
                     break;
 
                 case nameof(NavigatorConfig.IsVisibleControlBar):
-                    RaisePropertyChanged(nameof(IsVisibleControlBar));
+                    OnPropertyChanged(nameof(IsVisibleControlBar));
                     break;
             }
         }
@@ -342,6 +380,11 @@ namespace NeeView
             Angle = MathUtility.Snap(Angle + delta * tick, tick);
         }
 
+        public void AddSlideShowIntervalTick(int delta)
+        {
+            var tick = 1.0;
+            SlideShowInterval = MathUtility.Snap(SlideShowInterval + delta * tick, tick);
+        }
 
 
         #region MoreMenu

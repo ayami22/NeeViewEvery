@@ -1,5 +1,6 @@
-﻿using NeeLaboratory;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using NeeLaboratory;
 using NeeView.Windows.Property;
 using System;
 using System.Text.Json.Serialization;
@@ -7,13 +8,14 @@ using System.Windows;
 
 namespace NeeView
 {
-    public class ImageCustomSizeConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class ImageCustomSizeConfig : ObservableObject
     {
-        private bool _isEnabled;
-        private Size _size = new(256, 256);
-        private CustomSizeAspectRatio _aspectRatio;
-        private double _applicabilityRate = 1.0;
-        private bool _isAlignLongSide = false;
+        [DefaultEquality] private bool _isEnabled;
+        [DefaultEquality] private Size _size = new(256, 256);
+        [DefaultEquality] private CustomSizeAspectRatio _aspectRatio;
+        [DefaultEquality] private double _applicabilityRate = 1.0;
+        [DefaultEquality] private bool _isAlignLongSide = false;
 
 
         /// <summary>
@@ -37,8 +39,8 @@ namespace NeeView
             {
                 if (SetProperty(ref _size, value))
                 {
-                    RaisePropertyChanged(nameof(Width));
-                    RaisePropertyChanged(nameof(Height));
+                    OnPropertyChanged(nameof(Width));
+                    OnPropertyChanged(nameof(Height));
                 }
             }
         }
@@ -83,7 +85,7 @@ namespace NeeView
         public double ApplicabilityRate
         {
             get { return _applicabilityRate; }
-            set { SetProperty(ref _applicabilityRate, MathUtility.Clamp(value, 0.0, 1.0)); }
+            set { SetProperty(ref _applicabilityRate, AppMath.Round(MathUtility.Clamp(value, 0.0, 1.0))); }
         }
 
         /// <summary>
@@ -115,7 +117,7 @@ namespace NeeView
         /// ハッシュ値の計算
         /// </summary>
         /// <returns></returns>
-        public override int GetHashCode()
+        public int GetEnvironmentHashCode()
         {
             return HashCode.Combine(_isEnabled, _size, _aspectRatio, _applicabilityRate, _isAlignLongSide);
         }

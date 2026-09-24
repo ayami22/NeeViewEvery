@@ -1,14 +1,17 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.Collections.Generic;
 using NeeView.Properties;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 
 namespace NeeView
 {
-    public class BookmarkPopupContentViewModel : BindableBase
+    public class BookmarkPopupContentViewModel : ObservableObject
     {
         private readonly string _bookPath;
         private readonly BookmarkPopupEdit _edit;
@@ -34,7 +37,7 @@ namespace NeeView
             Debug.Assert(node is null || node.Parent == GetBookmarkEntry(_comboBoxCollection.SelectedItem));
 
             _edit = new(_bookPath, GetBookmarkEntry(_comboBoxCollection.SelectedItem), node);
-            _edit.SubscribePropertyChanged(nameof(_edit.Name), (s, e) => RaisePropertyChanged(nameof(Name)));
+            _edit.SubscribePropertyChanged(nameof(_edit.Name), (s, e) => OnPropertyChanged(nameof(Name)));
 
             if (_edit.IsEdit)
             {
@@ -46,6 +49,8 @@ namespace NeeView
                 TitleText = TextResources.GetString("BookmarkDialog.Add");
                 IsAddButtonVisible = false;
             }
+
+            Tags = CreateTags();
         }
 
 
@@ -83,10 +88,22 @@ namespace NeeView
         public string DeleteButtonText => TextResources.GetString("Word.Remove");
         public bool IsAddButtonVisible { get; }
 
+        public List<TagItem> Tags { get; }
+
+
+        private List<TagItem> CreateTags()
+        {
+            var entries = BookmarkCollection.Current.Collect(_bookPath);
+            return entries
+                .Where(e => e is not null && e.Parent != null && e.Parent != BookmarkCollection.Current.Items)
+                .Distinct()
+                .Select(e => new TagItem(e.Parent!, e))
+                .ToList();
+        }
 
         private void ComboBox_SelectedItemChanged(object? sender, PropertyChangedEventArgs e)
         {
-            RaisePropertyChanged(nameof(SelectedItem));
+            OnPropertyChanged(nameof(SelectedItem));
 
             if (_isTreeViewVisible)
             {

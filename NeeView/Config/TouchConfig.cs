@@ -1,19 +1,21 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class TouchConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class TouchConfig : ObservableObject
     {
-        private bool _isEnabled = true;
-        private TouchAction _dragAction = TouchAction.Gesture;
-        private TouchAction _holdAction = TouchAction.Drag;
-        private bool _isAngleEnabled = true;
-        private bool _isScaleEnabled = true;
-        private double _gestureMinimumDistance = 16.0;
-        private double _minimumManipulationRadius = 80.0;
-        private double _minimumManipulationDistance = 30.0;
-        private double _inertiaSensitivity = 0.6;
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private TouchAction _dragAction = TouchAction.Gesture;
+        [DefaultEquality] private TouchAction _holdAction = TouchAction.Drag;
+        [DefaultEquality] private bool _isAngleEnabled = true;
+        [DefaultEquality] private bool _isScaleEnabled = true;
+        [DefaultEquality] private double _gestureMinimumDistance = 16.0;
+        [DefaultEquality] private double _minimumManipulationRadius = 80.0;
+        [DefaultEquality] private double _minimumManipulationDistance = 30.0;
+        [DefaultEquality] private double _inertiaSensitivity = 0.6;
 
 
         [PropertyMember]
@@ -57,28 +59,28 @@ namespace NeeView
         public double GestureMinimumDistance
         {
             get { return _gestureMinimumDistance; }
-            set { SetProperty(ref _gestureMinimumDistance, value); }
+            set { SetProperty(ref _gestureMinimumDistance, AppMath.Round(value)); }
         }
 
         [PropertyMember]
         public double MinimumManipulationRadius
         {
             get { return _minimumManipulationRadius; }
-            set { SetProperty(ref _minimumManipulationRadius, value); }
+            set { SetProperty(ref _minimumManipulationRadius, AppMath.Round(value)); }
         }
 
         [PropertyMember]
         public double MinimumManipulationDistance
         {
             get { return _minimumManipulationDistance; }
-            set { SetProperty(ref _minimumManipulationDistance, value); }
+            set { SetProperty(ref _minimumManipulationDistance, AppMath.Round(value)); }
         }
 
         [PropertyPercent]
         public double InertiaSensitivity
         {
             get { return _inertiaSensitivity; }
-            set { SetProperty(ref _inertiaSensitivity, value); }
+            set { SetProperty(ref _inertiaSensitivity, AppMath.Round(value)); }
         }
     }
 

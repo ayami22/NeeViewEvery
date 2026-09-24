@@ -1,6 +1,5 @@
 ﻿using NeeLaboratory.Linq;
 using System;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -24,7 +23,7 @@ namespace NeeView
         {
         }
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
@@ -39,12 +38,7 @@ namespace NeeView
 
             var list = Sort(items, token);
 
-            if (!list.Any())
-            {
-                list.Add(_folderItemFactory.CreateFolderItemEmpty());
-            }
-
-            this.Items = new ObservableCollection<FolderItem>(list);
+            SetItems(list);
         }
 
 
@@ -81,7 +75,6 @@ namespace NeeView
             if (item != null)
             {
                 item.Name = entry.EntryName ?? item.Name;
-                item.EntryTime = new DateTime(id);
                 item.Attributes |= FolderItemAttribute.PlaylistMember;
             }
             return item;

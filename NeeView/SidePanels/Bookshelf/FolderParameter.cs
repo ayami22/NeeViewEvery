@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.Text.Json.Serialization;
 
@@ -7,17 +7,18 @@ namespace NeeView
     /// <summary>
     /// フォルダーの並び順とかの保存される情報
     /// </summary>
-    public class FolderParameter : BindableBase
+    public class FolderParameter : ObservableObject
     {
         // TODO: Path to QueryPath
 
+        private readonly string _path;
         private FolderOrder _folderOrder;
         private bool _isFolderRecursive;
         private int _seed;
 
         public FolderParameter(string path)
         {
-            Path = path;
+            _path = path;
             Load();
         }
 
@@ -25,7 +26,7 @@ namespace NeeView
         /// <summary>
         /// 場所
         /// </summary>
-        public string Path { get; set; }
+        public string Path => _path;
 
         /// <summary>
         /// ソート順
@@ -40,7 +41,7 @@ namespace NeeView
                     _folderOrder = value;
                     _seed = GenerateRandomSeed(_folderOrder);
                     Save();
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -62,7 +63,7 @@ namespace NeeView
                 {
                     _isFolderRecursive = value;
                     Save();
-                    RaisePropertyChanged();
+                    OnPropertyChanged();
                 }
 
             }
@@ -120,64 +121,87 @@ namespace NeeView
             }
         }
 
-        #region Memento
-        [Memento]
-        public record class Memento
+        public static FolderOrder GetFolderOrder(string path, FolderOrder? hintFolderOrder)
         {
-            public Memento()
+            if (hintFolderOrder.HasValue)
             {
+                return hintFolderOrder.Value;
             }
-
-            public Memento(FolderOrder folderOrder, bool isFolderRecursive, int seed)
+            else
             {
-                FolderOrder = folderOrder;
-                IsFolderRecursive = isFolderRecursive;
-                Seed = seed;
-            }
-
-            public FolderOrder FolderOrder { get; set; }
-
-            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-            public bool IsFolderRecursive { get; set; }
-
-            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-            public int Seed { get; set; }
-
-
-            public bool IsDefault(string path)
-            {
-                return this.Equals(GetDefault(path));
-            }
-
-            public static Memento GetDefault(string path)
-            {
-                return new Memento()
-                {
-                    FolderOrder = GetDefaultFolderOrder(path)
-                };
+                return GetDefaultFolderOrder(path);
             }
         }
 
-        public Memento CreateMemento()
+        #region Memento
+
+        public FolderParameterMemento CreateMemento()
         {
-            var memento = new Memento();
-            memento.FolderOrder = this.FolderOrder;
-            memento.IsFolderRecursive = this.IsFolderRecursive;
-            memento.Seed = this.Seed;
+            var memento = new FolderParameterMemento()
+            {
+                FolderOrder = this.FolderOrder,
+                IsFolderRecursive = this.IsFolderRecursive == FolderConfigCollection.Current.GetDefaultFolderRecursive(new QueryPath(_path)) ? null : this.IsFolderRecursive,
+                Seed = this.Seed,
+            };
             return memento;
         }
 
-        public void Restore(Memento memento)
+        public void Restore(FolderParameterMemento memento)
         {
             if (memento == null) return;
 
             // プロパティで設定するとSave()されてしまうのを回避
-            _folderOrder = memento.FolderOrder;
-            _isFolderRecursive = memento.IsFolderRecursive;
-            _seed = GenerateRandomSeed(memento.FolderOrder, memento.Seed);
-            RaisePropertyChanged(null);
+            _folderOrder = FolderParameter.GetFolderOrder(_path, memento.FolderOrder);
+            _isFolderRecursive = memento.IsFolderRecursive is null ? FolderConfigCollection.Current.GetDefaultFolderRecursive(new QueryPath(_path)) : memento.IsFolderRecursive.Value;
+            _seed = GenerateRandomSeed(_folderOrder, memento.Seed);
+            OnPropertyChanged("");
         }
 
         #endregion
+    }
+
+
+    [Memento]
+    public record FolderParameterMemento
+    {
+        public static FolderParameterMemento Default { get; } = new();
+
+        public FolderParameterMemento()
+        {
+        }
+
+        public FolderParameterMemento(FolderOrder folderOrder, bool? isFolderRecursive, int seed)
+        {
+            FolderOrder = folderOrder;
+            IsFolderRecursive = isFolderRecursive;
+            Seed = folderOrder == NeeView.FolderOrder.Random ? seed : 0;
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public FolderOrder? FolderOrder { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool? IsFolderRecursive { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Seed { get; init; }
+
+
+        public FolderParameterMemento Normalize(string path)
+        {
+            var memento = this;
+
+            if (memento.FolderOrder == FolderParameter.GetDefaultFolderOrder(path))
+            {
+                memento = memento with { FolderOrder = null };
+            }
+
+            return memento;
+        }
+
+        public FolderParameterMemento? SetNullIfDefault()
+        {
+            return this == Default ? null : this;
+        }
     }
 }

@@ -9,7 +9,7 @@ namespace NeeView
     public static class BookSourceFactory
     {
         // 本読み込み
-        public static async ValueTask<BookSource> CreateAsync(BookAddress address, BookCreateSetting setting, CancellationToken token)
+        public static async Task<BookSource> CreateAsync(BookAddress address, BookCreateSetting setting, CancellationToken token)
         {
             // ページ生成
             var archiveEntryCollection = CreateArchiveEntryCollection(address.TargetPath.SimplePath, setting.IsRecursiveFolder, setting.ArchiveRecursiveMode, setting.IsIgnoreCache, setting.ArchiveHint);
@@ -17,7 +17,7 @@ namespace NeeView
             var pages = await CreatePageCollection(archiveEntryCollection, setting.BookPageCollectMode, new PageContentFactory(bookMemoryService, true), setting.Decrypt, token);
 
             // 再起判定は通常のディレクトリーのみ適用
-            var canAutoRecursive = System.IO.Directory.Exists(address.TargetPath.SimplePath);
+            var canAutoRecursive = FileIO.DirectoryExists(address.TargetPath.SimplePath);
 
             // 再帰判定用サブフォルダー数カウント
             int subFolderCount = 0;
@@ -61,7 +61,7 @@ namespace NeeView
         /// <summary>
         /// ページ生成
         /// </summary>
-        private static async ValueTask<List<Page>> CreatePageCollection(ArchiveEntryCollection archiveEntryCollection, BookPageCollectMode bookPageCollectMode, PageContentFactory contentFactory, bool decrypt, CancellationToken token)
+        private static async Task<List<Page>> CreatePageCollection(ArchiveEntryCollection archiveEntryCollection, BookPageCollectMode bookPageCollectMode, PageContentFactory contentFactory, bool decrypt, CancellationToken token)
         {
             List<ArchiveEntryNode> entries = bookPageCollectMode switch
             {

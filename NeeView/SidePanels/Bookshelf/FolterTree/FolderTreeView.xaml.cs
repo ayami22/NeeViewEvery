@@ -1,10 +1,10 @@
-﻿using NeeLaboratory.Windows.Input;
+﻿using CommunityToolkit.Mvvm.Input;
+using NeeLaboratory.IO;
 using NeeView.Collections.Generic;
 using NeeView.Properties;
 using NeeView.Windows;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,16 +22,6 @@ namespace NeeView
         private readonly FolderTreeViewModel _vm;
         private readonly SimpleTextSearch _textSearch = new();
         private readonly FolderTreeViewDropAssist _dropAssist;
-
-        private RelayCommand? _addQuickAccessCommand;
-        private RelayCommand? _removeCommand;
-        private RelayCommand? _propertyCommand;
-        private RelayCommand? _refreshFolderCommand;
-        private RelayCommand? _openExplorerCommand;
-        private RelayCommand? _newFolderCommand;
-        private RelayCommand? _renameCommand;
-        private RelayCommand? _addBookmarkCommand;
-
 
         public FolderTreeView()
         {
@@ -79,183 +69,149 @@ namespace NeeView
 
         #region Commands
 
-        public RelayCommand AddQuickAccessCommand
+        [RelayCommand]
+        private void AddQuickAccess()
         {
-            get
+            var item = this.TreeView.SelectedItem as TreeListNode<QuickAccessEntry>;
+            if (item != null)
             {
-                return _addQuickAccessCommand = _addQuickAccessCommand ?? new RelayCommand(Execute);
+                _vm.AddCurrentPlaceQuickAccess(item);
+            }
+        }
 
-                void Execute()
-                {
-                    var item = this.TreeView.SelectedItem as TreeListNode<QuickAccessEntry>;
-                    if (item != null)
+        [RelayCommand]
+        private void Remove()
+        {
+            switch (this.TreeView.SelectedItem)
+            {
+                case TreeListNode<QuickAccessEntry> quickAccess:
+                    _vm.RemoveQuickAccess(quickAccess);
+                    break;
+
+                case RootBookmarkFolderNode rootBookmarkFolder:
+                    break;
+
+                case BookmarkFolderNode bookmarkFolder:
+                    _vm.RemoveBookmarkFolder(bookmarkFolder);
+                    break;
+            }
+        }
+
+        [RelayCommand]
+        private void OpenProperty()
+        {
+            switch (this.TreeView.SelectedItem)
+            {
+                case TreeListNode<QuickAccessEntry> { Value: QuickAccess quickAccess }:
                     {
-                        _vm.AddCurrentPlaceQuickAccess(item);
+                        var work = (QuickAccess)quickAccess.Clone();
+                        var dialog = new QuickAccessPropertyDialog(work)
+                        {
+                            Owner = Window.GetWindow(this),
+                            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                        };
+                        var result = dialog.ShowDialog();
+                        if (result == true)
+                        {
+                            quickAccess.Restore(work.CreateMemento());
+                        }
                     }
-                }
+                    break;
+
+                case BookmarkFolderNode bookmarkFolder:
+                    BookmarkFolderTools.ShowPropertyDialog(Window.GetWindow(this), bookmarkFolder.BookmarkSource);
+                    break;
+
+                case DirectoryNode directoryNode:
+                    FileSystem.OpenProperty(Window.GetWindow(this), directoryNode.Path);
+                    break;
             }
         }
 
-        public RelayCommand RemoveCommand
+        [RelayCommand]
+        private void RefreshFolder()
         {
-            get
-            {
-                return _removeCommand = _removeCommand ?? new RelayCommand(Execute);
+            _vm.RefreshFolder();
+        }
 
-                void Execute()
-                {
-                    switch (this.TreeView.SelectedItem)
+        [RelayCommand]
+        private void OpenExplorer()
+        {
+            if (this.TreeView.SelectedItem is DirectoryNode item)
+            {
+                ExternalProcess.OpenWithFileManager(item.Path, true);
+            }
+        }
+
+        [RelayCommand]
+        private async Task NewFolder()
+        {
+            switch (this.TreeView.SelectedItem)
+            {
+                case TreeListNode<QuickAccessEntry> { Value: QuickAccessFolder } quickAccess:
                     {
-                        case TreeListNode<QuickAccessEntry> quickAccess:
-                            _vm.RemoveQuickAccess(quickAccess);
-                            break;
-
-                        case RootBookmarkFolderNode rootBookmarkFolder:
-                            break;
-
-                        case BookmarkFolderNode bookmarkFolder:
-                            _vm.RemoveBookmarkFolder(bookmarkFolder);
-                            break;
+                        var newItem = _vm.NewQuickAccessFolder(quickAccess);
+                        if (newItem != null)
+                        {
+                            this.TreeView.UpdateLayout();
+                            await RenameQuickAccess(newItem);
+                        }
                     }
-                }
-            }
-        }
+                    break;
 
-        public RelayCommand PropertyCommand
-        {
-            get
-            {
-                return _propertyCommand = _propertyCommand ?? new RelayCommand(Execute);
-
-                void Execute()
-                {
-                    switch (this.TreeView.SelectedItem)
+                case BookmarkFolderNode bookmarkFolderNode:
                     {
-                        case TreeListNode<QuickAccessEntry> { Value: QuickAccess quickAccess }:
-                            {
-                                var work = (QuickAccess)quickAccess.Clone();
-                                var dialog = new QuickAccessPropertyDialog(work)
-                                {
-                                    Owner = Window.GetWindow(this),
-                                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                                };
-                                var result = dialog.ShowDialog();
-                                if (result == true)
-                                {
-                                    quickAccess.Restore(work.CreateMemento());
-                                }
-                            }
-                            break;
+                        var newItem = _vm.NewBookmarkFolder(bookmarkFolderNode);
+                        if (newItem != null)
+                        {
+                            this.TreeView.UpdateLayout();
+                            await RenameBookmarkFolder(newItem);
+                        }
                     }
-                }
+                    break;
             }
         }
 
-        public RelayCommand RefreshFolderCommand
+        [RelayCommand]
+        private async Task Rename()
         {
-            get
+            switch (this.TreeView.SelectedItem)
             {
-                return _refreshFolderCommand = _refreshFolderCommand ?? new RelayCommand(Execute);
+                case TreeListNode<QuickAccessEntry> quickAccess:
+                    await RenameQuickAccess(quickAccess);
+                    break;
 
-                void Execute()
-                {
-                    _vm.RefreshFolder();
-                }
+                case BookmarkFolderNode bookmarkFolderNode:
+                    await RenameBookmarkFolder(bookmarkFolderNode);
+                    break;
             }
         }
 
-        public RelayCommand OpenExplorerCommand
+        [RelayCommand]
+        private void AddBookmark()
         {
-            get
+            if (this.TreeView.SelectedItem is BookmarkFolderNode item)
             {
-                return _openExplorerCommand = _openExplorerCommand ?? new RelayCommand(Execute);
-
-                void Execute()
-                {
-                    if (this.TreeView.SelectedItem is DirectoryNode item)
-                    {
-                        ExternalProcess.OpenWithFileManager(item.Path, true);
-                    }
-                }
+                _vm.AddBookmarkTo(item);
             }
         }
 
-        public RelayCommand NewFolderCommand
+        #endregion
+
+        protected override void OnKeyDown(KeyEventArgs e)
         {
-            get
+            // このパネルで使用するキーのイベントを止める
+            if (Keyboard.Modifiers == ModifierKeys.None)
             {
-                return _newFolderCommand = _newFolderCommand ?? new RelayCommand(Execute);
-
-                async void Execute()
+                if (e.Key == Key.Up || e.Key == Key.Down || e.Key == Key.Left || e.Key == Key.Right || e.Key == Key.Return || e.Key == Key.Delete)
                 {
-                    switch (this.TreeView.SelectedItem)
-                    {
-                        case TreeListNode<QuickAccessEntry> { Value: QuickAccessFolder } quickAccess:
-                            {
-                                var newItem = _vm.NewQuickAccessFolder(quickAccess);
-                                if (newItem != null)
-                                {
-                                    this.TreeView.UpdateLayout();
-                                    await RenameQuickAccess(newItem);
-                                }
-                            }
-                            break;
-
-                        case BookmarkFolderNode bookmarkFolderNode:
-                            {
-                                var newItem = _vm.NewBookmarkFolder(bookmarkFolderNode);
-                                if (newItem != null)
-                                {
-                                    this.TreeView.UpdateLayout();
-                                    await RenameBookmarkFolder(newItem);
-                                }
-                            }
-                            break;
-                    }
+                    e.Handled = true;
+                    return;
                 }
             }
+
+            base.OnKeyDown(e);
         }
-
-        public RelayCommand RenameCommand
-        {
-            get
-            {
-                return _renameCommand = _renameCommand ?? new RelayCommand(Execute);
-
-                async void Execute()
-                {
-                    switch (this.TreeView.SelectedItem)
-                    {
-                        case TreeListNode<QuickAccessEntry> quickAccess:
-                            await RenameQuickAccess(quickAccess);
-                            break;
-
-                        case BookmarkFolderNode bookmarkFolderNode:
-                            await RenameBookmarkFolder(bookmarkFolderNode);
-                            break;
-                    }
-                }
-            }
-        }
-
-        public RelayCommand AddBookmarkCommand
-        {
-            get
-            {
-                return _addBookmarkCommand = _addBookmarkCommand ?? new RelayCommand(Execute);
-
-                void Execute()
-                {
-                    if (this.TreeView.SelectedItem is BookmarkFolderNode item)
-                    {
-                        _vm.AddBookmarkTo(item);
-                    }
-                }
-            }
-        }
-
-#endregion
-
 
         protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
         {
@@ -280,7 +236,7 @@ namespace NeeView
         {
         }
 
-        private async ValueTask RenameQuickAccess(TreeListNode<QuickAccessEntry> item)
+        private async Task RenameQuickAccess(TreeListNode<QuickAccessEntry> item)
         {
             if (!item.CanRename()) return;
 
@@ -288,7 +244,7 @@ namespace NeeView
             await renamer.RenameAsync(item);
         }
 
-        private async ValueTask RenameBookmarkFolder(BookmarkFolderNode item)
+        private async Task RenameBookmarkFolder(BookmarkFolderNode item)
         {
             var renamer = new FolderTreeItemRenamer(this.TreeView, null);
             await renamer.RenameAsync(item);
@@ -361,6 +317,14 @@ namespace NeeView
                 await Task.Yield();
                 FocusSelectedItem();
             }
+        }
+
+        private void TreeView_IsKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (!_vm.IsValid) return;
+            if (_vm.Model is null) return;
+
+            _vm.Model.IsKeyboardFocusWithin = (bool)e.NewValue;
         }
 
         private void TreeViewItem_Selected(object? sender, RoutedEventArgs e)
@@ -463,7 +427,7 @@ namespace NeeView
                             contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Delete"), RemoveCommand, Key.Delete.ToString()));
                             contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Rename"), RenameCommand, Key.F2.ToString()));
                             contextMenu.Items.Add(new Separator());
-                            contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Property"), PropertyCommand));
+                            contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Property"), OpenPropertyCommand));
                             break;
                     }
                     break;
@@ -475,6 +439,8 @@ namespace NeeView
                 case DirectoryNode:
                     contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Explorer"), OpenExplorerCommand));
                     contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.AddQuickAccess"), AddQuickAccessCommand));
+                    contextMenu.Items.Add(new Separator());
+                    contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Property"), OpenPropertyCommand));
                     break;
 
                 case RootBookmarkFolderNode:
@@ -488,6 +454,8 @@ namespace NeeView
                     contextMenu.Items.Add(new Separator());
                     contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Delete"), RemoveCommand, Key.Delete.ToString()));
                     contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Rename"), RenameCommand, Key.F2.ToString()));
+                    contextMenu.Items.Add(new Separator());
+                    contextMenu.Items.Add(CreateMenuItem(TextResources.GetString("FolderTree.Menu.Property"), OpenPropertyCommand));
                     break;
 
                 default:
@@ -508,7 +476,7 @@ namespace NeeView
 
         #region DragDrop
 
-        public async ValueTask DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
+        public async Task DragStartBehavior_DragBeginAsync(object? sender, DragStartEventArgs e, CancellationToken token)
         {
             if (e.DragItem is not TreeViewItem data)
             {
@@ -550,8 +518,6 @@ namespace NeeView
                     e.Cancel = true;
                     break;
             }
-
-            await Task.CompletedTask;
         }
 
         private void TreeView_PreviewDragEnter(object? sender, DragEventArgs e)
@@ -696,7 +662,7 @@ namespace NeeView
             if (query == null) return;
             if (_vm.Model is null) return;
 
-            if ((query.Scheme == QueryScheme.File && (Directory.Exists(query.SimplePath) || IsPlaylistFile(query.SimplePath)))
+            if ((query.Scheme == QueryScheme.File && (FileIO.DirectoryExists(query.SimplePath) || IsPlaylistFile(query.SimplePath)))
                 || (query.Scheme == QueryScheme.Bookmark && BookmarkCollection.Current.FindNode(query)?.Value is BookmarkFolder))
             {
                 if (isDrop)
@@ -724,7 +690,7 @@ namespace NeeView
             bool isDropped = false;
             foreach (var fileName in fileNames)
             {
-                if (Directory.Exists(fileName) || IsPlaylistFile(fileName))
+                if (FileIO.DirectoryExists(fileName) || IsPlaylistFile(fileName))
                 {
                     if (isDrop)
                     {
@@ -758,7 +724,7 @@ namespace NeeView
 
         private static bool IsPlaylistFile(string path)
         {
-            return File.Exists(path) && PlaylistArchive.IsSupportExtension(path);
+            return FileIO.FileExists(path) && PlaylistArchive.IsSupportExtension(path);
         }
 
         private static void DropToBookmark(object? sender, DragEventArgs e, bool isDrop, BookmarkFolderNode bookmarkFolderTarget, IEnumerable<TreeListNode<IBookmarkEntry>>? bookmarkEntries)
@@ -869,7 +835,7 @@ namespace NeeView
 
         private static bool CanDropToBookmark(string path)
         {
-            return ArchiveManager.Current.IsSupported(path, true, true) || System.IO.Directory.Exists(path);
+            return ArchiveManager.Current.IsSupported(path, true, true) || FileIO.DirectoryExists(path);
         }
 
         #endregion DragDrop
@@ -909,6 +875,8 @@ namespace NeeView
         }
 
         #endregion TextSearch
+
+
     }
 
 

@@ -13,24 +13,29 @@ namespace NeeView
             this.Group = TextResources.GetString("CommandGroup.Panel");
             this.ShortCutKey = new ShortcutKey("M");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
 
-        public override Binding CreateIsCheckedBinding()
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(SidePanelFrame.IsVisiblePlaylist)) { Source = SidePanelFrame.Current };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return SidePanelFrame.Current.IsVisiblePlaylist ? TextResources.GetString("ToggleVisiblePlaylistCommand.Off") : TextResources.GetString("ToggleVisiblePlaylistCommand.On");
+            var state = CommandElementTools.GetState(e, SidePanelFrame.Current.GetVisiblePlaylist(e.ByMenu));
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
+            var toggleMode = CommandTools.GetToggleMode(e);
+
+            if (toggleMode != ToggleMode.Toggle)
             {
-                SidePanelFrame.Current.SetVisiblePlaylist(Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture), true);
+                SidePanelFrame.Current.SetVisiblePlaylist(toggleMode == ToggleMode.On, true);
             }
             else
             {

@@ -1,5 +1,6 @@
 ﻿using NeeLaboratory.Generators;
 using NeeLaboratory.IO.Search;
+using NeeLaboratory.Text;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
@@ -44,6 +45,8 @@ namespace NeeView
         public CommandParameter? Parameter { get; private set; }
         public object[] Args { get; private set; }
         public CommandOption Options { get; private set; }
+
+        public bool ByMenu => Options.HasFlag(CommandOption.ByMenu);
     }
 
 
@@ -82,6 +85,7 @@ namespace NeeView
         private MouseSequence _mouseGesture = MouseSequence.Empty;
         private bool _isCloneable = true;
         private CommandParameterSource? _parameterSource;
+        private CommandElementMemento? _default;
 
 
         public CommandElement() : this(null)
@@ -157,6 +161,9 @@ namespace NeeView
             get { return _remarksText ?? ""; }
             set { _remarksText = string.IsNullOrEmpty(value) ? null : value; }
         }
+
+        // コマンド説明 (1行)
+        public virtual string RemarksOneLine => Remarks.ToOneLine();
 
         /// <summary>
         /// 入力情報が変更されたフラグ。
@@ -256,6 +263,8 @@ namespace NeeView
 
         public CommandElement? Share { get; private set; }
 
+        public CommandElementMemento DefaultMemento => _default ?? throw new InvalidOperationException("DefaultMemento is not set yet.");
+
 
         public SearchValue GetValue(SearchPropertyProfile profile, string? parameter, CancellationToken token)
         {
@@ -277,7 +286,7 @@ namespace NeeView
 
 
         // フラグバインディング 
-        public virtual Binding? CreateIsCheckedBinding()
+        public virtual BindingBase? CreateIsCheckedBinding()
         {
             return null;
         }
@@ -288,9 +297,24 @@ namespace NeeView
             return Text;
         }
 
-        public string ExecuteMessage(object? sender, CommandArgs args)
+        public string ExecuteMessage(object? sender, CommandArgs args, bool allowReverse)
         {
-            return ExecuteMessage(sender, new CommandContext(this.Parameter, args));
+            return ExecuteMessage(sender, null, args, allowReverse);
+        }
+
+        public string ExecuteMessage(object? sender, CommandParameter? parameter, CommandArgs args, bool allowReverse)
+        {
+            Debug.Assert(parameter is null || parameter?.GetType() == this.Parameter?.GetType());
+
+            var command = CommandTools.ResolveCommand(this, allowReverse);
+            parameter ??= command.Parameter;
+            return command.ExecuteMessage(sender, new CommandContext(parameter, args));
+        }
+
+        public string GetStateExecuteMessage(bool flag)
+        {
+            var name = CommandTools.TrimMenuKeyword(this.Menu);
+            return name + " " + TextResources.GetString(flag ? "Word.OnState" : "Word.OffState");
         }
 
         // コマンド実行可能判定
@@ -299,17 +323,35 @@ namespace NeeView
             return true;
         }
 
-        public bool CanExecute(object? sender, CommandArgs args)
+        public bool CanExecute(object? sender, CommandArgs args, bool allowReverse)
         {
-            return CanExecute(sender, new CommandContext(this.Parameter, args));
+            return CanExecute(sender, null, args, allowReverse);
+        }
+
+        public bool CanExecute(object? sender, CommandParameter? parameter, CommandArgs args, bool allowReverse)
+        {
+            Debug.Assert(parameter is null || parameter?.GetType() == this.Parameter?.GetType());
+
+            var command = CommandTools.ResolveCommand(this, allowReverse);
+            parameter ??= command.Parameter;
+            return command.CanExecute(sender, new CommandContext(parameter, args));
         }
 
         // コマンド実行
         public abstract void Execute(object? sender, CommandContext args);
 
-        public void Execute(object? sender, CommandArgs args)
+        public void Execute(object? sender, CommandArgs args, bool allowReverse)
         {
-            Execute(sender, new CommandContext(this.Parameter, args));
+            Execute(sender, null, args, allowReverse);
+        }
+
+        public void Execute(object? sender, CommandParameter? parameter, CommandArgs args, bool allowReverse)
+        {
+            Debug.Assert(parameter is null || parameter?.GetType() == this.Parameter?.GetType());
+
+            var command = CommandTools.ResolveCommand(this, allowReverse);
+            parameter ??= command.Parameter;
+            command.Execute(sender, new CommandContext(parameter, args));
         }
 
         // 一時コマンドパラメーター作成
@@ -332,7 +374,17 @@ namespace NeeView
         // 検索用文字列を取得
         public string GetSearchText()
         {
-            return string.Join(",", new string[] { this.Group, this.Text, this.Menu, this.Remarks, this.ShortCutKey.GetDisplayString(), this.MouseGesture.ToString(), this.MouseGesture.GetDisplayString(), this.TouchGesture.GetDisplayString() });
+            return string.Join(",", new string[] {
+                this.Name,
+                this.Group,
+                this.Text,
+                this.Menu,
+                this.Remarks,
+                this.ShortCutKey.GetDisplayString(),
+                this.MouseGesture.ToString(),
+                this.MouseGesture.GetDisplayString(),
+                this.TouchGesture.GetDisplayString()
+            });
         }
 
         protected virtual CommandElement CloneInstance()
@@ -345,10 +397,10 @@ namespace NeeView
         // コマンドの複製
         public CommandElement CloneCommand(CommandNameSource name)
         {
-            var clone = CloneInstance();
+            Debug.Assert(_default is not null);
 
-            var memento = CreateMemento();
-            clone.Restore(memento);
+            var clone = CloneInstance();
+            clone.RestoreFromCompletedMemento(_default);
             clone.Order = this.Order;
             clone.ClearGestures();
 
@@ -362,6 +414,8 @@ namespace NeeView
                     clone.Menu = clone.Menu + " " + name.Number.ToString(CultureInfo.InvariantCulture);
                 }
             }
+
+            clone.CreateDefaultMemento();
 
             return clone;
         }
@@ -394,65 +448,132 @@ namespace NeeView
             return null;
         }
 
+        public void CreateDefaultMemento()
+        {
+            SetDefaultMemento(CreateMemento());
+        }
+
+        [Conditional("DEBUG")]
+        public void CheckDefaultMemento()
+        {
+            Debug.Assert(_default is not null);
+        }
+
+        public void SetDefaultMemento(CommandElementMemento memento)
+        {
+#if DEBUG
+            Debug.Assert(memento != null);
+            Debug.Assert(memento.ShortCutKey != null);
+            Debug.Assert(memento.TouchGesture != null);
+            Debug.Assert(memento.MouseGesture != null);
+            Debug.Assert(memento.IsShowMessage != null);
+            if (Share is not null && ParameterSource is not null)
+            {
+                Debug.Assert(memento.Parameter != null && memento.Parameter.Equals(ParameterSource.GetDefault()));
+            }
+#endif
+
+            _default = memento;
+        }
+
 
         #region Memento
 
-        [Memento]
-        public class Memento : ICloneable
+        /// <summary>
+        /// 記録を取得
+        /// </summary>
+        /// <param name="trim">既定値のプロパティを省略する</param>
+        /// <returns></returns>
+        public CommandElementMemento CreateMemento(bool trim = false)
         {
-            public ShortcutKey ShortCutKey { get; set; } = ShortcutKey.Empty;
-            public TouchGesture TouchGesture { get; set; } = TouchGesture.Empty;
-            public MouseSequence MouseGesture { get; set; } = MouseSequence.Empty;
-            public bool IsShowMessage { get; set; }
 
-            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-            public CommandParameter? Parameter { get; set; }
+            var memento = new CommandElementMemento();
 
-
-            public object Clone()
-            {
-                var clone = (Memento)MemberwiseClone();
-                clone.Parameter = this.Parameter?.Clone() as CommandParameter;
-                return clone;
-            }
-
-            public bool MemberwiseEquals(Memento other)
-            {
-                if (other is null) return false;
-                if (other.ShortCutKey != ShortCutKey) return false;
-                if (other.TouchGesture != TouchGesture) return false;
-                if (other.MouseGesture != MouseGesture) return false;
-                if (other.IsShowMessage != IsShowMessage) return false;
-                if (Parameter != null && !Parameter.MemberwiseEquals(other.Parameter)) return false;
-                return true;
-            }
-        }
-
-        public Memento CreateMemento()
-        {
-            var memento = new Memento();
-
-            memento.ShortCutKey = ShortCutKey;
-            memento.TouchGesture = TouchGesture;
-            memento.MouseGesture = MouseGesture;
+            memento.ShortCutKey = ShortCutKey.ToString();
+            memento.TouchGesture = TouchGesture.ToString();
+            memento.MouseGesture = MouseGesture.ToString();
             memento.IsShowMessage = IsShowMessage;
-            ////memento.Parameter = (CommandParameter)ParameterSource?.GetRaw()?.Clone();
             memento.Parameter = Parameter?.Clone() as CommandParameter;
 
-            Debug.Assert(Parameter == null || JsonCommandParameterConverter.KnownTypes.Contains(Parameter.GetType()));
+            Debug.Assert(Parameter == null || JsonCommandParameterConverter.ContainsKnownType(Parameter.GetType()));
+
+            if (trim)
+            {
+                Debug.Assert(_default is not null);
+
+                if (memento.ShortCutKey == _default.ShortCutKey)
+                {
+                    memento.ShortCutKey = null;
+                }
+                if (memento.TouchGesture == _default.TouchGesture)
+                {
+                    memento.TouchGesture = null;
+                }
+                if (memento.MouseGesture == _default.MouseGesture)
+                {
+                    memento.MouseGesture = null;
+                }
+                if (memento.IsShowMessage == _default.IsShowMessage)
+                {
+                    memento.IsShowMessage = null;
+                }
+                if (Share is not null || (memento.Parameter is not null && memento.Parameter.Equals(_default.Parameter)))
+                {
+                    memento.Parameter = null;
+                }
+            }
 
             return memento;
         }
 
-        public void Restore(Memento memento)
+        /// <summary>
+        /// 復元
+        /// </summary>
+        /// <param name="memento">復元する記録</param>
+        /// <exception cref="InvalidOperationException">既定値が設定されていない</exception>
+        public void Restore(CommandElementMemento memento)
         {
-            if (memento == null) return;
+            Debug.Assert(_default is not null);
 
-            ShortCutKey = memento.ShortCutKey;
-            TouchGesture = memento.TouchGesture;
-            MouseGesture = memento.MouseGesture;
-            IsShowMessage = memento.IsShowMessage;
-            ParameterSource?.Set(memento.Parameter);
+            if (memento == null)
+            {
+                return;
+            }
+
+            ShortCutKey = ShortcutKey.Parse(memento.ShortCutKey ?? _default.ShortCutKey ?? throw new InvalidOperationException());
+            TouchGesture = TouchGesture.Parse(memento.TouchGesture ?? _default.TouchGesture ?? throw new InvalidOperationException());
+            MouseGesture = MouseSequence.Parse(memento.MouseGesture ?? _default.MouseGesture ?? throw new InvalidOperationException());
+            IsShowMessage = memento.IsShowMessage ?? _default.IsShowMessage ?? throw new InvalidOperationException();
+
+            // 共有コマンドでない場合、コマンドパラメーターを復元する
+            if (Share is null)
+            {
+                ParameterSource?.Set(memento.Parameter ?? ParameterSource.GetDefault());
+            }
+        }
+
+        /// <summary>
+        /// 完全な記録での復元
+        /// </summary>
+        /// <param name="memento">省略されていない完全な記録</param>
+        /// <exception cref="ArgumentNullException"></exception>
+        /// <exception cref="InvalidOperationException">記録が省略されている</exception>
+        public void RestoreFromCompletedMemento(CommandElementMemento memento)
+        {
+            if (memento == null)
+            {
+                throw new ArgumentNullException(nameof(memento));
+            }
+
+            ShortCutKey = ShortcutKey.Parse(memento.ShortCutKey ?? throw new InvalidOperationException());
+            TouchGesture = TouchGesture.Parse(memento.TouchGesture ?? throw new InvalidOperationException());
+            MouseGesture = MouseSequence.Parse(memento.MouseGesture ?? throw new InvalidOperationException());
+            IsShowMessage = memento.IsShowMessage ?? throw new InvalidOperationException();
+
+            if (Share is null)
+            {
+                ParameterSource?.Set(memento.Parameter ?? throw new InvalidOperationException());
+            }
         }
 
         #endregion Memento
@@ -499,6 +620,44 @@ namespace NeeView
         }
 
         #endregion GesturesMemento
+    }
+
+
+    [Memento]
+    public class CommandElementMemento : ICloneable
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ShortCutKey { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TouchGesture { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? MouseGesture { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsShowMessage { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CommandParameter? Parameter { get; set; }
+
+
+        public object Clone()
+        {
+            var clone = (CommandElementMemento)MemberwiseClone();
+            clone.Parameter = this.Parameter?.Clone() as CommandParameter;
+            return clone;
+        }
+
+        public bool IsDefault()
+        {
+            return this.ShortCutKey == null
+                && this.TouchGesture == null
+                && this.MouseGesture == null
+                && this.IsShowMessage == null
+                && this.Parameter == null;
+        }
+
     }
 }
 

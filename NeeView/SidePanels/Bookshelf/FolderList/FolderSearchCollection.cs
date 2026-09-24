@@ -2,7 +2,6 @@
 using NeeLaboratory.Linq;
 using NeeView.IO;
 using System;
-using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -44,7 +43,7 @@ namespace NeeView
 
 
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             await Task.Run(() => InitializeItems(token), token);
         }
@@ -65,17 +64,12 @@ namespace NeeView
 
             var list = Sort(items, token);
 
-            if (!list.Any())
-            {
-                list.Add(_folderItemFactory.CreateFolderItemEmpty());
-            }
-
             foreach (var item in list)
             {
                 item.TargetPlace = item.TargetPath.GetParent().SimplePath;
             }
 
-            this.Items = new ObservableCollection<FolderItem>(list);
+            SetItems(list);
 
             if (_isWatchSearchResult)
             {

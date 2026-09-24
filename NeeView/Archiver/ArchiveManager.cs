@@ -1,8 +1,8 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,7 +12,7 @@ namespace NeeView
     /// <summary>
     /// アーカイバーマネージャ
     /// </summary>
-    public class ArchiveManager : BindableBase, IDisposable
+    public class ArchiveManager : ObservableObject, IDisposable
     {
         static ArchiveManager() => Current = new ArchiveManager();
         public static ArchiveManager Current { get; }
@@ -26,8 +26,6 @@ namespace NeeView
             [ArchiveType.SevenZipArchive] = Config.Current.Archive.SevenZip.SupportFileTypes,
             [ArchiveType.ZipArchive] = Config.Current.Archive.Zip.SupportFileTypes,
             [ArchiveType.PdfArchive] = Config.Current.Archive.Pdf.SupportFileTypes,
-            [ArchiveType.MediaArchive] = Config.Current.Archive.Media.SupportFileTypes,
-            [ArchiveType.SusieArchive] = SusiePluginManager.Current.ArchiveExtensions,
             [ArchiveType.MediaArchive] = Config.Current.Archive.Media.SupportFileTypes,
             [ArchiveType.SusieArchive] = SusiePluginManager.Current.ArchiveExtensions,
             [ArchiveType.PlaylistArchive] = new FileTypeCollection(PlaylistArchive.Extension),
@@ -57,8 +55,6 @@ namespace NeeView
                 (s, e) => _cache.Clear()));
             _disposables.Add(Config.Current.Archive.Media.SubscribePropertyChanged(
                 (s, e) => _cache.Clear()));
-            _disposables.Add(Config.Current.Archive.Media.SubscribePropertyChanged(
-                (s, e) => _cache.Clear()));
             _disposables.Add(Config.Current.Archive.Epub.SubscribePropertyChanged(
                 (s, e) => _cache.Clear()));
             _disposables.Add(Config.Current.Susie.SubscribePropertyChanged(
@@ -69,10 +65,6 @@ namespace NeeView
             _disposables.Add(Config.Current.Archive.SevenZip.SubscribePropertyChanged(nameof(SevenZipArchiveConfig.IsEnabled),
                 (s, e) => UpdateOrderList()));
             _disposables.Add(Config.Current.Archive.Pdf.SubscribePropertyChanged(nameof(PdfArchiveConfig.IsEnabled),
-                (s, e) => UpdateOrderList()));
-            _disposables.Add(Config.Current.Archive.Media.SubscribePropertyChanged(nameof(MediaArchiveConfig.IsEnabled),
-                (s, e) => UpdateOrderList()));
-            _disposables.Add(Config.Current.Susie.SubscribePropertyChanged(nameof(SusieConfig.IsEnabled),
                 (s, e) => UpdateOrderList()));
             _disposables.Add(Config.Current.Archive.Media.SubscribePropertyChanged(nameof(MediaArchiveConfig.IsEnabled),
                 (s, e) => UpdateOrderList()));
@@ -333,12 +325,12 @@ namespace NeeView
             if (_disposedValue) return [];
             if (string.IsNullOrEmpty(fileName)) return [];
 
-            if (Directory.Exists(fileName))
+            if (FileIO.DirectoryExists(fileName))
             {
                 return [new ArchiverIdentifier(ArchiveType.FolderArchive)];
             }
 
-            if (!File.Exists(fileName))
+            if (!FileIO.FileExists(fileName))
             {
                 return [];
             }
@@ -432,7 +424,7 @@ namespace NeeView
         private Archive CreateArchive(string path, ArchiveEntry? source, ArchiveHint archiveHint)
         {
             // TODO: source が null のときに archiveHint が archive に記録されない
-            if (Directory.Exists(path))
+            if (FileIO.DirectoryExists(path))
             {
                 return CreateArchive(ArchiveType.FolderArchive, path, source, archiveHint);
             }
@@ -449,7 +441,7 @@ namespace NeeView
         /// <param name="source">ArchiveEntry</param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async ValueTask<Archive> CreateArchiveAsync(ArchiveEntry source, bool ignoreCache, CancellationToken token)
+        public async Task<Archive> CreateArchiveAsync(ArchiveEntry source, bool ignoreCache, CancellationToken token)
         {
             ThrowIfDisposed();
 
@@ -507,11 +499,11 @@ namespace NeeView
 
             if (isAllowFileSystem)
             {
-                return Directory.Exists(path) || (File.Exists(path) && IsSupported(path, true));
+                return FileIO.DirectoryExists(path) || (FileIO.FileExists(path) && IsSupported(path, true));
             }
             else
             {
-                return File.Exists(path) && IsSupported(path, false);
+                return FileIO.FileExists(path) && IsSupported(path, false);
             }
         }
 
@@ -533,7 +525,7 @@ namespace NeeView
             while (true)
             {
                 path = LoosePath.GetDirectoryName(path);
-                if (string.IsNullOrEmpty(path) || Directory.Exists(path))
+                if (string.IsNullOrEmpty(path) || FileIO.DirectoryExists(path))
                 {
                     break;
                 }
@@ -567,7 +559,7 @@ namespace NeeView
         /// <summary>
         /// すべてのアーカイブのファイルロック解除
         /// </summary>
-        public async ValueTask UnlockAllArchivesAsync()
+        public async Task UnlockAllArchivesAsync()
         {
             if (_disposedValue) return;
 
@@ -582,6 +574,10 @@ namespace NeeView
             }
         }
 
+        public void ClearCache()
+        {
+            _cache.Clear();
+        }
 
         [Conditional("DEBUG")]
         public void DumpCache()

@@ -1,4 +1,5 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using NeeLaboratory.ComponentModel;
 using NeeView.Properties;
 using System;
 using System.Collections.Generic;
@@ -11,7 +12,7 @@ using System.Text;
 
 namespace NeeView
 {
-    public class PageViewRecorder : BindableBase, IDisposable
+    public class PageViewRecorder : ObservableObject, IDisposable
     {
         private static PageViewRecorder? _current;
         public static PageViewRecorder Current => _current ?? throw new InvalidOperationException();
@@ -149,7 +150,7 @@ namespace NeeView
 
                 try
                 {
-                    _file = File.Open(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                    _file = FileIO.Open(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                     _writeBuffer = new StringBuilder(1024);
                 }
                 catch (IOException err)
@@ -200,6 +201,8 @@ namespace NeeView
         {
             if (_disposedValue) return;
 
+            if (AppState.Current.IsProcessingBook) return;
+
             var now = DateTime.Now;
             var book = e.Book;
 
@@ -227,6 +230,8 @@ namespace NeeView
         private void Presenter_ViewPageChanged(object? sender, ViewPageChangedEventArgs e)
         {
             if (_disposedValue) return;
+
+            if (AppState.Current.IsProcessingBook) return;
 
             var now = DateTime.Now;
             var viewedPages = e.Pages.ToList();

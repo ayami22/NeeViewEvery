@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeView.Collections;
 using NeeView.IO;
 using System;
@@ -7,26 +7,25 @@ using System.Threading.Tasks;
 
 namespace NeeView
 {
-    public class PlaylistItem : BindableBase, IHasPage, IHasName, IRenameable
+    public class PlaylistItem : ObservableObject, IHasPage, IHasName, IRenameable
     {
         private readonly PlaylistSourceItem _item;
         private string? _place;
         private Page? _archivePage;
         private ArchiveType? _archiveType;
-        private bool _isUnlinked;
 
 
-        public PlaylistItem(string path) : this(path, null)
+        public PlaylistItem(string path) : this(path, null, false)
         {
         }
 
-        public PlaylistItem(PlaylistSourceItem item) : this(item.Path, item.Name)
+        public PlaylistItem(PlaylistSourceItem item) : this(item.Path, item.Name, item.Invalid)
         {
         }
 
-        public PlaylistItem(string path, string? name)
+        public PlaylistItem(string path, string? name, bool invalid)
         {
-            _item = new PlaylistSourceItem(ValidPath(path), name);
+            _item = new PlaylistSourceItem(ValidPath(path), name, invalid);
         }
 
 
@@ -39,11 +38,11 @@ namespace NeeView
                 {
                     _item.Path = ValidPath(value);
                     _place = null;
-                    RaisePropertyChanged();
-                    RaisePropertyChanged(nameof(Name));
-                    RaisePropertyChanged(nameof(Place));
-                    RaisePropertyChanged(nameof(DisplayPlace));
-                    RaisePropertyChanged(nameof(Detail));
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(Name));
+                    OnPropertyChanged(nameof(Place));
+                    OnPropertyChanged(nameof(DisplayPlace));
+                    OnPropertyChanged(nameof(Detail));
                 }
             }
         }
@@ -56,13 +55,13 @@ namespace NeeView
                 if (_item.Name != value)
                 {
                     _item.Name = value;
-                    RaisePropertyChanged();
-                    RaisePropertyChanged(nameof(IsNameChanged));
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsNameChanged));
                 }
             }
         }
 
-        public string? RawName => _item.RawName;
+        public string? RawName => _item.NameRaw;
 
         public bool IsNameChanged => _item.IsNameChanged;
 
@@ -72,7 +71,7 @@ namespace NeeView
             {
                 if (_place is null)
                 {
-                    if (FileIO.ExistsPath(Path))
+                    if (FileIO.EntryExists(Path))
                     {
                         _place = LoosePath.GetDirectoryName(Path);
                     }
@@ -102,7 +101,7 @@ namespace NeeView
                         targetPath = new FileShortcut(Path).TargetPath ?? Path;
                     }
                     _archiveType = ArchiveManager.Current.GetSupportedType(targetPath);
-                    if (_archiveType == ArchiveType.None && System.IO.Directory.Exists(targetPath))
+                    if (_archiveType == ArchiveType.None && FileIO.DirectoryExists(targetPath))
                     {
                         _archiveType = ArchiveType.FolderArchive;
                     }
@@ -147,12 +146,14 @@ namespace NeeView
 
         public bool IsUnlinked
         {
-            get { return _isUnlinked; }
+            get { return _item.Invalid; }
             set
             {
-                if (SetProperty(ref _isUnlinked, value))
+                if (_item.Invalid != value)
                 {
-                    RaisePropertyChanged(nameof(IsArchiveIconVisible));
+                    _item.Invalid = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsArchiveIconVisible));
                 }
             }
         }
@@ -167,12 +168,22 @@ namespace NeeView
 
         public void UpdateDisplayPlace()
         {
-            RaisePropertyChanged(nameof(DisplayPlace));
+            OnPropertyChanged(nameof(DisplayPlace));
         }
 
         public Page GetPage()
         {
             return ArchivePage;
+        }
+
+        public void ClearArchivePage()
+        {
+            if (_archivePage != null)
+            {
+                _archivePage.Thumbnail.Touched -= Thumbnail_Touched;
+                _archivePage.Dispose();
+                _archivePage = null;
+            }
         }
 
         private static string ValidPath(string path)
@@ -182,7 +193,7 @@ namespace NeeView
             {
                 var tokens = path.Split(LoosePath.Separators);
                 var count = tokens.Length;
-                if (count >= 2 && tokens[count - 1] == tokens[count - 2] && !System.IO.File.Exists(path))
+                if (count >= 2 && tokens[count - 1] == tokens[count - 2] && !FileIO.FileExists(path))
                 {
                     return LoosePath.GetDirectoryName(path);
                 }
@@ -192,7 +203,7 @@ namespace NeeView
 
         public PlaylistSourceItem ToPlaylistItem()
         {
-            return new PlaylistSourceItem(Path, Name);
+            return new PlaylistSourceItem(Path, Name, IsUnlinked);
         }
 
         public override string? ToString()
@@ -210,11 +221,10 @@ namespace NeeView
             return true;
         }
 
-        public async ValueTask<bool> RenameAsync(string name)
+        public async Task<bool> RenameAsync(string name)
         {
             // TODO: この命令でリストの保存処理等の波及処理が実行されるようにする
 
-            await Task.CompletedTask;
             throw new NotImplementedException();
         }
 

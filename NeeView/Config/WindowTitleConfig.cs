@@ -1,16 +1,19 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
 using NeeView.Windows.Property;
 
 namespace NeeView
 {
-    public class WindowTitleConfig : BindableBase
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class WindowTitleConfig : ObservableObject
     {
-        private const string WindowTitleFormat1Default = "$Book ($Page / $PageMax) - $FullName";
-        private const string WindowTitleFormat2Default = "$Book ($Page / $PageMax) - $FullNameL | $NameR";
-        private const string WindowTitleFormatMediaDefault = "$Book";
-        private string? _windowTitleFormat1;
-        private string? _windowTitleFormat2;
-        private string? _windowTitleFormatMedia;
+        private const string WindowTitleFormat1Default = "{Book} ({Page}{Part: (#)} / {PageMax}) - {EntryPath:/ > }";
+        private const string WindowTitleFormat2Default = "{Book} ({Page}{Part: (#)} / {PageMax}) - {EntryPathL:/ > } | {NameR}";
+        private const string WindowTitleFormatMediaDefault = "{Book}";
+
+        [DefaultEquality] private string? _windowTitleFormat1;
+        [DefaultEquality] private string? _windowTitleFormat2;
+        [DefaultEquality] private string? _windowTitleFormatMedia;
 
 
         /// <summary>

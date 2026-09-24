@@ -1,6 +1,5 @@
 ﻿using NeeView.Collections.Generic;
 using System;
-using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
@@ -28,17 +27,19 @@ namespace NeeView
         public override FolderOrderClass FolderOrderClass => FolderOrderClass.None;
 
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
             if (_node is not null)
             {
-                this.Items = new ObservableCollection<FolderItem>(_node.Select(e => CreateFolderItem(Place, e)));
+                var children = _node.WithLock(e => e.Children
+                    .Select(e => CreateFolderItem(Place, e))
+                    .ToList());
+
+                SetItems(children);
                 _node.CollectionChanged += Children_CollectionChanged;
             }
-
-            await Task.CompletedTask;
         }
 
         private void Children_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

@@ -1,4 +1,4 @@
-﻿using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using NeeLaboratory.IO.Search;
 using NeeView.Properties;
 using System;
@@ -12,7 +12,7 @@ namespace NeeView.Setting
     /// <summary>
     /// 設定画面 Model
     /// </summary>
-    public class SettingWindowModel : BindableBase
+    public class SettingWindowModel : ObservableObject
     {
         private class SettingItemRecord : ISearchItem
         {
@@ -57,6 +57,7 @@ namespace NeeView.Setting
         private SettingPage? _currentPage;
         private SettingPage? _lastPage;
         private readonly Searcher _searcher;
+        private int _aliveStartCount;
 
         public SettingWindowModel()
         {
@@ -253,6 +254,21 @@ namespace NeeView.Setting
             catch (Exception ex)
             {
                 return new SearchKeywordAnalyzeResult(ex);
+            }
+        }
+
+        public void ResetAliveCount()
+        {
+            _aliveStartCount = System.Environment.TickCount;
+        }
+
+        public void Save()
+        {
+            // 1 秒以上設定ウィンドウを表示していたら保存
+            var aliveCount = System.Environment.TickCount - _aliveStartCount;
+            if (aliveCount > 1000)
+            {
+                SaveDataSync.Current.SaveUserSetting(true);
             }
         }
 

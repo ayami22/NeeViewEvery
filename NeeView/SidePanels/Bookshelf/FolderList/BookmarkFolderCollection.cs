@@ -2,7 +2,6 @@
 using NeeView.Collections.Generic;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -19,7 +18,7 @@ namespace NeeView
         {
         }
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             await Task.Run(() => InitializeItems(token), token);
         }
@@ -33,12 +32,7 @@ namespace NeeView
             var items = CreateFolderItemCollection(_bookmarkPlace, token);
             var list = Sort(items, token);
 
-            if (!list.Any())
-            {
-                list.Add(_folderItemFactory.CreateFolderItemEmpty());
-            }
-
-            this.Items = new ObservableCollection<FolderItem>(list);
+            SetItems(list);
 
             // 変更監視
             BookmarkCollection.Current.BookmarkChanged += BookmarkCollection_BookmarkChanged;
@@ -46,10 +40,10 @@ namespace NeeView
 
         protected virtual List<FolderItem> CreateFolderItemCollection(TreeListNode<IBookmarkEntry> root, CancellationToken token)
         {
-            var items = root
+            var items = root.WithLock(e => e.Children
                 .Select(e => CreateFolderItem(e))
                 .WhereNotNull()
-                .ToList();
+                .ToList());
 
             return items;
         }
@@ -223,6 +217,8 @@ namespace NeeView
                 TargetPath = node.CreateQuery(),
                 Length = -1,
                 Attributes = FolderItemAttribute.Directory | FolderItemAttribute.Bookmark,
+                CreationTime = default,
+                LastWriteTime = folder.EntryTime,
                 IsReady = true
             };
         }
@@ -232,12 +228,12 @@ namespace NeeView
             try
             {
                 var directoryInfo = new DirectoryInfo(path);
-                if (directoryInfo.Exists)
+                if (FileIO.Exists(directoryInfo))
                 {
                     return directoryInfo;
                 }
                 var fileInfo = new FileInfo(path);
-                if (fileInfo.Exists)
+                if (FileIO.Exists(fileInfo))
                 {
                     return fileInfo;
                 }
@@ -262,7 +258,6 @@ namespace NeeView
                 Name = bookmark.Name,
                 TargetPath = new QueryPath(bookmark.Path),
                 Attributes = FolderItemAttribute.Bookmark | (bookmark.IsUnlinked ? FolderItemAttribute.Unlinked : FolderItemAttribute.None),
-                EntryTime = bookmark.EntryTime,
                 IsReady = true
             };
 
@@ -288,9 +283,9 @@ namespace NeeView
             return folderOrder switch
             {
                 FolderOrder.EntryTime
-                    => source.OrderBy(e => GetIndex(e)).ToList(),
+                    => source.OrderBy(e => e.Type.ConstOrder()).ThenBy(e => GetIndex(e)).ToList(),
                 FolderOrder.EntryTimeDescending
-                    => source.OrderBy(e => GetIndex(e)).Reverse().ToList(),
+                    => source.OrderBy(e => e.Type.ConstOrder()).ThenBy(e => GetIndex(e)).Reverse().ToList(),
                 _
                     => base.Sort(source, folderOrder, token)
             };
@@ -354,7 +349,7 @@ namespace NeeView
             return _rename.CanRename();
         }
 
-        public override async ValueTask<bool> RenameAsync(string name)
+        public override async Task<bool> RenameAsync(string name)
         {
             return await _rename.RenameAsync(name);
         }
@@ -376,6 +371,17 @@ namespace NeeView
         public BookmarkFolder BookmarkFolder => (this.Source as TreeListNode<IBookmarkEntry>)?.Value as BookmarkFolder
             ?? throw new InvalidOperationException("Value is not a BookmarkFolder.");
 
+        public override string? GetNote(FolderOrder order)
+        {
+            return order switch
+            {
+                FolderOrder.Path or FolderOrder.PathDescending
+                    => "",
+                _
+                    => LastWriteTime != default ? LastWriteTime.ToFormatString() : ""
+            };
+        }
+
         public override string GetRenameText()
         {
             return _rename.GetRenameText();
@@ -386,7 +392,7 @@ namespace NeeView
             return _rename.CanRename();
         }
 
-        public override async ValueTask<bool> RenameAsync(string name)
+        public override async Task<bool> RenameAsync(string name)
         {
             return await _rename.RenameAsync(name);
         }
@@ -427,7 +433,7 @@ namespace NeeView
             return false;
         }
 
-        public async ValueTask<bool> RenameAsync(string name)
+        public async Task<bool> RenameAsync(string name)
         {
             if (CanRename())
             {
@@ -435,7 +441,6 @@ namespace NeeView
             }
             else
             {
-                await ValueTask.CompletedTask;
                 return false;
             }
         }

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 
 namespace NeeView
 {
@@ -95,7 +96,7 @@ namespace NeeView
         {
             if (BookshelfFolderList.Current.FolderCollection is BookmarkFolderCollection bookmarkFolderCollection)
             {
-                var node = bookmarkFolderCollection.BookmarkPlace.FirstOrDefault(e => e.IsEqual(query));
+                var node = bookmarkFolderCollection.BookmarkPlace.WithLock(e => e.Children.FirstOrDefault(e => e.IsEqual(query)));
                 if (node != null)
                 {
                     return BookmarkCollection.Current.Remove(node);
@@ -159,7 +160,7 @@ namespace NeeView
             }
             else
             {
-                return parent.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == path.SimplePath);
+                return parent.WithLock(e => e.Children.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == path.SimplePath));
             }
         }
 
@@ -181,10 +182,10 @@ namespace NeeView
 
                 if (newName != oldName)
                 {
-                    var conflict = node.Parent?.FirstOrDefault(e => e != node && e.Value is BookmarkFolder && e.Value.Name == newName);
+                    var conflict = node.Parent?.WithLock(e => e.Children.FirstOrDefault(e => e != node && e.Value is BookmarkFolder && e.Value.Name == newName));
                     if (conflict != null)
                     {
-                        var dialog = new MessageDialog(string.Format(CultureInfo.InvariantCulture, TextResources.GetString("MergeFolderDialog.Message"), newName), TextResources.GetString("MergeFolderDialog.Title"));
+                        var dialog = new MessageDialog(TextResources.GetString("MergeFolderDialog.Title"), string.Format(CultureInfo.InvariantCulture, TextResources.GetString("MergeFolderDialog.Message"), newName));
                         dialog.Commands.Add(UICommands.Yes);
                         dialog.Commands.Add(UICommands.No);
                         var result = dialog.ShowDialog();
@@ -220,6 +221,27 @@ namespace NeeView
         }
 
         /// <summary>
+        /// ブックマークフォルダ―に色を設定
+        /// </summary>
+        public static bool SetColor(TreeListNode<IBookmarkEntry> node, Color? color)
+        {
+            if (node == null) throw new ArgumentNullException(nameof(node));
+            if (node.Value is not BookmarkFolder folder)
+            {
+                return false;
+            }
+
+            if (folder.Color == color)
+            {
+                return false;
+            }
+
+            folder.Color = color;
+            BookmarkCollection.Current.RaiseBookmarkChangedEvent(new BookmarkCollectionChangedEventArgs(EntryCollectionChangedAction.Replace, node.Parent, node));
+            return true;
+        }
+
+        /// <summary>
         /// Query から BookmarkNode を生成する。親ノードはまだ未定。
         /// </summary>
         /// <param name="query"></param>
@@ -247,7 +269,7 @@ namespace NeeView
 
             return query.Scheme switch
             {
-                QueryScheme.File => ArchiveManager.Current.IsSupported(query.SimplePath, true, true) || System.IO.Directory.Exists(query.SimplePath),
+                QueryScheme.File => ArchiveManager.Current.IsSupported(query.SimplePath, true, true) || FileIO.DirectoryExists(query.SimplePath),
                 _ => false,
             };
         }
@@ -274,19 +296,36 @@ namespace NeeView
         {
             if (name is null)
             {
-                return parent.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == query.SimplePath);
+                return parent.WithLock(e => e.Children.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == query.SimplePath));
             }
             else
             {
-                return parent.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == query.SimplePath && bookmark.Name == name);
+                return parent.WithLock(e => e.Children.FirstOrDefault(e => e.Value is Bookmark bookmark && bookmark.Path == query.SimplePath && bookmark.Name == name));
             }
+        }
+
+        /// <summary>
+        /// 現在開いているフォルダーリストを優先してブックマークを検索する
+        /// </summary>
+        public static TreeListNode<IBookmarkEntry>? FindBookmark(QueryPath query, FolderCollection? folderCollection)
+        {
+            if (folderCollection is BookmarkFolderCollection bookmarkFolderCollection)
+            {
+                var node = bookmarkFolderCollection.BookmarkPlace.WithLock(e => e.Children.FirstOrDefault(e => e.IsEqual(query)));
+                if (node != null)
+                {
+                    return node;
+                }
+            }
+
+            return BookmarkCollection.Current.FindNode(query);
         }
 
         /// <summary>
         /// 無効なブックマークを削除
         /// </summary>
         /// <returns></returns>
-        public static async ValueTask DeleteInvalidBookmark(CancellationToken token)
+        public static async Task DeleteInvalidBookmark(CancellationToken token)
         {
             // Job としてブックマーク修復を実行
             var jobOperation = ProcessJobEngine.Current.AddJob(Resolve);
@@ -295,7 +334,7 @@ namespace NeeView
             // 削除確認ダイアログと削除
             if (unlinkedCount > 0)
             {
-                var dialog = new MessageDialog(TextResources.GetFormatString("DeleteItemsDialog.Message", unlinkedCount), TextResources.GetString("DeleteInvalidBookmarkDialog.Title"));
+                var dialog = new MessageDialog(TextResources.GetString("DeleteInvalidBookmarkDialog.Title"), TextResources.GetFormatString("DeleteItemsDialog.Message", unlinkedCount));
                 dialog.Commands.AddRange(UICommands.OKCancel);
                 var result = dialog.ShowDialog();
                 if (result.IsPossible)
@@ -305,11 +344,11 @@ namespace NeeView
             }
             else
             {
-                var dialog = new MessageDialog(TextResources.GetString("NoDeleteItemsDialog.Message"), TextResources.GetString("NoDeleteInvalidBookmarkDialog.Title"));
+                var dialog = new MessageDialog(TextResources.GetString("NoDeleteInvalidBookmarkDialog.Title"), TextResources.GetString("NoDeleteItemsDialog.Message"));
                 dialog.ShowDialog();
             }
 
-            static async ValueTask<int> Resolve(IProgress<ProgressContext>? progress, CancellationToken token)
+            static async Task<int> Resolve(IProgress<ProgressContext>? progress, CancellationToken token)
             {
                 // 直前の命令はキャンセル
                 _removeUnlinkedCancellationTokenSource?.Cancel();

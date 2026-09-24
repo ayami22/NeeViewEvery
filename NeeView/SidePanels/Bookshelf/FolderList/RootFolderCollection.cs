@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,11 +16,11 @@ namespace NeeView
 
         public override FolderOrderClass FolderOrderClass => FolderOrderClass.None;
 
-        public override async ValueTask InitializeItemsAsync(CancellationToken token)
+        public override async Task InitializeItemsAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
 
-            var items = new ObservableCollection<FolderItem>();
+            var items = new List<FolderItem>();
 
             if (Place.Path == null)
             {
@@ -30,9 +30,7 @@ namespace NeeView
                 items.Add(CreateFolderItem(Place, QueryScheme.Bookmark));
             }
 
-            this.Items = items;
-
-            await Task.CompletedTask;
+            SetItems(items);
         }
 
         private FolderItem CreateFolderItem(QueryPath parent, QueryScheme scheme)

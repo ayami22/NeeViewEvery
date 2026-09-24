@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:NeeView.Setting"
         xmlns:nv="clr-namespace:NeeView"
+        xmlns:nwp="clr-namespace:NeeView.Windows.Property"
         xmlns:properties="clr-namespace:NeeView.Properties"
         mc:Ignorable="d"
         Style="{StaticResource ChromeDialogStyle}"
@@ -29,14 +30,13 @@
 
     <DockPanel Margin="5">
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="ButtonOk" Style="{StaticResource ButtonStyle}" Content="{properties:TextBinding Word.OK}" Click="ButtonOk_Click"/>
-            <Button x:Name="ButtonCancel" Style="{StaticResource ButtonStyle}" Content="{properties:TextBinding Word.Cancel}" Click="ButtonCancel_Click"/>
+            <Button x:Name="ButtonOk" Style="{StaticResource ButtonStyle}" Content="{properties:TextBinding Word.Close}" Click="ButtonOk_Click"/>
         </StackPanel>
         <StackPanel x:Name="ReverseNote" DockPanel.Dock="Bottom" Orientation="Horizontal" Visibility="Collapsed" d:Visibility="Visible">
             <Image Source="{StaticResource ic_info_24px}" Width="16" Height="16" Margin="5" VerticalAlignment="Center"/>
             <TextBlock x:Name="ReverseNoteTextBlock" DockPanel.Dock="Bottom" Text="When the slider direction is from left to right, execute [PairCommand]." TextWrapping="Wrap" VerticalAlignment="Center"/>
         </StackPanel>
-        <TabControl x:Name="TabControl" Margin="5" TabIndex="1" KeyboardNavigation.TabNavigation="Local">
+        <TabControl x:Name="TabControl" Margin="5" TabIndex="1" KeyboardNavigation.TabNavigation="Local" >
             <TabItem x:Name="GeneralTab">
                 <TabItem.Header>
                     <Grid MinWidth="60" MinHeight="30">
@@ -44,8 +44,10 @@
                     </Grid>
                 </TabItem.Header>
                 <DockPanel Margin="10,20">
-                    <CheckBox DockPanel.Dock="Top" Content="{properties:TextBinding EditCommandWindow.Visible}" IsChecked="{Binding IsShowMessage}"
-                            FocusVisualStyle="{StaticResource NVBorderFocusVisual}" />
+                    <nwp:PropertyInspector x:Name="GeneralInspector" DockPanel.Dock="Top" Document="{Binding GeneralDocument}" KeyboardNavigation.TabNavigation="Local"
+                        IsStretch="True"
+                        IsResetButtonVisible="False"
+                        ColumnRate="0.4"/>
                     <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
                         <TextBlock Text="{properties:TextBinding EditCommandWindow.Remarks}" FontWeight="Bold"/>
                         <TextBlock Text="{Binding Note}" Margin="0,5,0,20" TextWrapping="Wrap"/>

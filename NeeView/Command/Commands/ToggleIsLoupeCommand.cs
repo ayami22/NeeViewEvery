@@ -1,6 +1,4 @@
 ﻿using NeeView.Properties;
-using System;
-using System.Globalization;
 using System.Windows.Data;
 
 
@@ -12,28 +10,26 @@ namespace NeeView
         {
             this.Group = TextResources.GetString("CommandGroup.ViewManipulation");
             this.IsShowMessage = false;
+
+            this.ParameterSource = new CommandParameterSource(new ToggleCommandParameter());
         }
-        public override Binding CreateIsCheckedBinding()
+
+        public override BindingBase CreateIsCheckedBinding()
         {
             return new Binding(nameof(LoupeContext.IsEnabled)) { Mode = BindingMode.OneWay, Source = MainViewComponent.Current.LoupeContext };
         }
 
         public override string ExecuteMessage(object? sender, CommandContext e)
         {
-            return MainViewComponent.Current.ViewLoupeControl.GetLoupeMode() ? TextResources.GetString("ToggleIsLoupeCommand.Off") : TextResources.GetString("ToggleIsLoupeCommand.On");
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewLoupeControl.GetLoupeMode());
+            return GetStateExecuteMessage(state);
         }
 
         [MethodArgument("ToggleCommand.Execute.Remarks")]
         public override void Execute(object? sender, CommandContext e)
         {
-            if (e.Args.Length > 0)
-            {
-                MainViewComponent.Current.ViewLoupeControl.SetLoupeMode(Convert.ToBoolean(e.Args[0], CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                MainViewComponent.Current.ViewLoupeControl.ToggleLoupeMode();
-            }
+            var state = CommandElementTools.GetState(e, MainViewComponent.Current.ViewLoupeControl.GetLoupeMode());
+            MainViewComponent.Current.ViewLoupeControl.SetLoupeMode(state);
         }
     }
 }

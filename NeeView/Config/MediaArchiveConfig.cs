@@ -1,28 +1,28 @@
-﻿using Microsoft.Win32;
-using NeeLaboratory.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using Generator.Equals;
+using Microsoft.Win32;
 using NeeView.Windows.Property;
 using System.Text.Json.Serialization;
 
 namespace NeeView
 {
-    public class MediaArchiveConfig : BindableBase, IMediaContext
+    [Equatable(Explicit = true, IgnoreInheritedMembers = true)]
+    public partial class MediaArchiveConfig : ObservableObject, IMediaContext
     {
         public static FileTypeCollection DefaultSupportFileTypes { get; } = new FileTypeCollection(".asf;.avi;.mp4;.mkv;.mov;.wmv");
 
 
-        private bool _isEnabled = true;
-        private bool _isMediaPageEnabled = false;
-        private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
-        private double _pageSeconds = 10.0;
-        private double _mediaStartDelaySeconds = 0.5;
-        private bool _isMuted;
-        private double _volume = 0.5;
-        private bool _isRepeat;
-        private bool _isLibVlcEnabled;
-        private DefaultSubtitle _defaultSubtitle = DefaultSubtitle.Default;
-
-        [JsonInclude, JsonPropertyName(nameof(LibVlcPath))]
-        public string? _libVlcPath;
+        [DefaultEquality] private bool _isEnabled = true;
+        [DefaultEquality] private bool _isMediaPageEnabled = false;
+        [DefaultEquality] private FileTypeCollection _supportFileTypes = (FileTypeCollection)DefaultSupportFileTypes.Clone();
+        [DefaultEquality] private double _pageSeconds = 10.0;
+        [DefaultEquality] private double _mediaStartDelaySeconds = 0.5;
+        [DefaultEquality] private bool _isMuted;
+        [DefaultEquality] private double _volume = 0.5;
+        [DefaultEquality] private bool _isRepeat;
+        [DefaultEquality] private bool _isLibVlcEnabled;
+        [DefaultEquality] private DefaultSubtitle _defaultSubtitle = DefaultSubtitle.Default;
+        [DefaultEquality] private string? _libVlcPath;
 
 
         /// <summary>
@@ -56,14 +56,14 @@ namespace NeeView
         public double PageSeconds
         {
             get { return _pageSeconds; }
-            set { SetProperty(ref _pageSeconds, value); }
+            set { SetProperty(ref _pageSeconds, AppMath.Round(value)); }
         }
 
         [PropertyMember]
         public double MediaStartDelaySeconds
         {
             get { return _mediaStartDelaySeconds; }
-            set { SetProperty(ref _mediaStartDelaySeconds, value); }
+            set { SetProperty(ref _mediaStartDelaySeconds, AppMath.Round(value)); }
         }
 
         [PropertyMember]
@@ -77,7 +77,7 @@ namespace NeeView
         public double Volume
         {
             get { return _volume; }
-            set { SetProperty(ref _volume, value); }
+            set { SetProperty(ref _volume, AppMath.Round(value)); }
         }
 
         [PropertyMember]
@@ -102,6 +102,14 @@ namespace NeeView
             set { SetProperty(ref _libVlcPath, (string.IsNullOrWhiteSpace(value) || value.Trim() == LibVlcProfile.DefaultLibVlcPath) ? null : value.Trim()); }
         }
 
+        [JsonPropertyName(nameof(LibVlcPath))]
+        [PropertyMapIgnore]
+        public string? LibVlcPathRaw
+        {
+            get { return _libVlcPath; }
+            set { _libVlcPath = value; }
+        }
+
         [PropertyMember]
         public DefaultSubtitle DefaultSubtitle
         {
@@ -109,6 +117,7 @@ namespace NeeView
             set { SetProperty(ref _defaultSubtitle, value); }
         }
     }
+
 
     /// <summary>
     /// 既定の字幕
