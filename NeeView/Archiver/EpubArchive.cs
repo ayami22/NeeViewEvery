@@ -15,7 +15,11 @@ namespace NeeView
         private volatile EpubBookRef? _bookRef;
         private readonly SemaphoreSlim _bookLock = new(1, 1);
         private readonly SemaphoreSlim _zipLock = new(1, 1);
-        private HashSet<string>? _zipEntries;
+        private readonly object _lifecycleLock = new();
+        private readonly ManualResetEventSlim _noActiveOperations = new(true);
+        private Dictionary<string, long>? _zipEntries;
+        private int _activeOperations;
+        private bool _disposeStarted;
 
         public EpubArchive(string path, ArchiveEntry? source, ArchiveHint archiveHint)
             : base(path, source, archiveHint)
@@ -27,18 +31,31 @@ namespace NeeView
 
         protected override async Task<List<ArchiveEntry>> GetEntriesInnerAsync(bool decrypt, CancellationToken token)
         {
+            EnterOperation();
             try
             {
-                return await GetEntriesByEpubAsync(token);
+                try
+                {
+                    return await GetEntriesByEpubAsync(token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (EpubReaderException ex)
+                {
+                    Debug.WriteLine($"EpubArchive: EPUB parsing failed, fallback ZIP\n{ex}");
+                    return await GetEntriesByZipAsync(token);
+                }
+                catch (InvalidDataException ex)
+                {
+                    Debug.WriteLine($"EpubArchive: EPUB ZIP parsing failed, fallback ZIP\n{ex}");
+                    return await GetEntriesByZipAsync(token);
+                }
             }
-            catch (NotSupportedException)
+            finally
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"EpubArchive: VersOne lazy-load failed, fallback ZIP\n{ex}");
-                return await GetEntriesByZipAsync(token);
+                ExitOperation();
             }
         }
 
@@ -53,7 +70,7 @@ namespace NeeView
             var list = new List<ArchiveEntry>();
             int id = 0;
 
-            foreach (var img in images.OrderBy(i => i.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var img in images.OrderBy(i => i.Key, NaturalSort.Comparer))
             {
                 token.ThrowIfCancellationRequested();
 
@@ -62,7 +79,7 @@ namespace NeeView
                     IsValid = true,
                     Id = id++,
                     RawEntryName = img.Key,
-                    Length = 0,
+                    Length = bookRef.EpubFile.GetEntry(img.FilePath)?.Length ?? 0,
                     CreationTime = CreationTime,
                     LastWriteTime = LastWriteTime
                 });
@@ -82,10 +99,35 @@ namespace NeeView
                 if (_bookRef == null)
                 {
                     FileStream? fs = null;
+                    Task<EpubBookRef>? openTask = null;
                     try
                     {
                         fs = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        _bookRef = await EpubReader.OpenBookAsync(fs);
+                        openTask = EpubReader.OpenBookAsync(fs);
+                        var bookRef = await openTask.WaitAsync(token);
+                        try
+                        {
+                            token.ThrowIfCancellationRequested();
+                            _bookRef = bookRef;
+                        }
+                        catch
+                        {
+                            bookRef.Dispose();
+                            throw;
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested && openTask is not null)
+                    {
+                        try
+                        {
+                            (await openTask.ConfigureAwait(false)).Dispose();
+                        }
+                        catch
+                        {
+                            fs?.Dispose();
+                        }
+
+                        throw;
                     }
                     catch
                     {
@@ -106,33 +148,40 @@ namespace NeeView
             await _zipLock.WaitAsync(token);
             try
             {
-                if (_zipEntries != null && _zipEntries.Count > 0)
-                    return _zipEntries.Select((name, index) => new ArchiveEntry(this)
+                if (_zipEntries != null)
+                    return _zipEntries.OrderBy(e => e.Key, NaturalSort.Comparer).Select((entry, index) => new ArchiveEntry(this)
                     {
                         Id = index,
-                        RawEntryName = name,
+                        RawEntryName = entry.Key,
                         IsValid = true,
-                        Length = 0,
+                        Length = entry.Value,
                         CreationTime = CreationTime,
                         LastWriteTime = LastWriteTime
                     }).ToList();
 
                 using var zip = ZipFile.OpenRead(Path);
-                _zipEntries = new HashSet<string>(zip.Entries
-                    .Where(e => IsImageFile(e.FullName) && !HasPathTraversal(e.FullName))
-                    .Select(e => e.FullName));
+                var zipEntries = new Dictionary<string, long>(StringComparer.Ordinal);
+                foreach (var entry in zip.Entries)
+                {
+                    if (IsImageFile(entry.FullName) && !HasPathTraversal(entry.FullName))
+                    {
+                        zipEntries.TryAdd(entry.FullName, entry.Length);
+                    }
+                }
+
+                _zipEntries = zipEntries;
 
                 int id = 0;
                 var list = new List<ArchiveEntry>();
-                foreach (var name in _zipEntries.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+                foreach (var entry in _zipEntries.OrderBy(e => e.Key, NaturalSort.Comparer))
                 {
                     token.ThrowIfCancellationRequested();
                     list.Add(new ArchiveEntry(this)
                     {
                         Id = id++,
-                        RawEntryName = name,
+                        RawEntryName = entry.Key,
                         IsValid = true,
-                        Length = 0,
+                        Length = entry.Value,
                         CreationTime = CreationTime,
                         LastWriteTime = LastWriteTime
                     });
@@ -147,43 +196,97 @@ namespace NeeView
 
         protected override async Task<Stream> OpenStreamInnerAsync(ArchiveEntry entry, bool decrypt, CancellationToken token)
         {
-            if (_zipEntries != null && _zipEntries.Contains(entry.RawEntryName))
+            EnterOperation();
+            var operationTransferred = false;
+            try
             {
-                await _zipLock.WaitAsync(token);
-                try
-                {
-                    using var zip = ZipFile.OpenRead(Path);
-                    var zipEntry = zip.GetEntry(entry.RawEntryName)
-                        ?? throw new FileNotFoundException(entry.RawEntryName);
+                token.ThrowIfCancellationRequested();
 
-                    var ms = new MemoryStream();
+                if (_zipEntries != null && _zipEntries.ContainsKey(entry.RawEntryName))
+                {
+                    await _zipLock.WaitAsync(token);
                     try
                     {
-                        using var s = zipEntry.Open();
-                        await s.CopyToAsync(ms, token);
-                        ms.Position = 0;
-                        return ms;
+                        using var zip = ZipFile.OpenRead(Path);
+                        var zipEntry = zip.GetEntry(entry.RawEntryName)
+                            ?? throw new FileNotFoundException(entry.RawEntryName);
+
+                        var ms = new MemoryStream();
+                        try
+                        {
+                            using var s = zipEntry.Open();
+                            await s.CopyToAsync(ms, token);
+                            ms.Position = 0;
+                            return new OperationStream(ms, ExitOperation);
+                        }
+                        catch
+                        {
+                            ms.Dispose();
+                            throw;
+                        }
                     }
-                    catch
+                    finally
                     {
-                        ms.Dispose();
-                        throw;
+                        _zipLock.Release();
                     }
                 }
-                finally
+
+                var bookRef = await LoadBookRefAsync(token);
+                var fileRef = bookRef.Content.Images.Local
+                    .FirstOrDefault(f => string.Equals(f.Key, entry.RawEntryName, StringComparison.Ordinal));
+
+                if (fileRef == null)
                 {
-                    _zipLock.Release();
+                    throw new FileNotFoundException(entry.RawEntryName);
+                }
+
+                var streamTask = fileRef.GetContentStreamAsync();
+                Stream stream;
+                try
+                {
+                    stream = await streamTask.WaitAsync(token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    operationTransferred = true;
+                    _ = DisposeCanceledStreamAsync(streamTask, ExitOperation);
+                    throw;
+                }
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    return new OperationStream(stream, ExitOperation);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
                 }
             }
+            catch
+            {
+                if (!operationTransferred)
+                {
+                    ExitOperation();
+                }
+                throw;
+            }
+        }
 
-            var bookRef = await LoadBookRefAsync(token);
-            var fileRef = bookRef.Content?.Images?.Local?
-                .FirstOrDefault(f => string.Equals(f.Key, entry.RawEntryName, StringComparison.OrdinalIgnoreCase));
-
-            if (fileRef == null)
-                throw new FileNotFoundException(entry.RawEntryName);
-
-            return await fileRef.GetContentStreamAsync();
+        private static async Task DisposeCanceledStreamAsync(Task<Stream> streamTask, Action releaseOperation)
+        {
+            try
+            {
+                (await streamTask.ConfigureAwait(false)).Dispose();
+            }
+            catch
+            {
+                // The failed task has no stream to release.
+            }
+            finally
+            {
+                releaseOperation();
+            }
         }
 
         private static bool IsImageFile(string name)
@@ -192,7 +295,9 @@ namespace NeeView
                 || name.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+                || name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool HasPathTraversal(string path)
@@ -200,21 +305,133 @@ namespace NeeView
             return path.Split('/', '\\').Any(seg => seg == "..");
         }
 
-        protected override Task ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
+        protected override async Task ExtractToFileInnerAsync(ArchiveEntry entry, string exportFileName, bool isOverwrite, CancellationToken token)
         {
-            throw new NotSupportedException("Use stream extraction for EPUB images.");
+            FileIO.CheckOverwrite(exportFileName, isOverwrite);
+
+            using var input = await OpenStreamInnerAsync(entry, decrypt: false, token);
+            await using var output = new FileStream(exportFileName, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            await input.CopyToAsync(output, token);
+            await output.FlushAsync(token);
+            await WriteZoneIdentifierAsync(exportFileName, token);
         }
+
+        public override bool CanRealize(ArchiveEntry entry) => !entry.IsDirectory;
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (!disposing)
             {
-                _bookRef?.Dispose();
-                _bookRef = null;
-                _bookLock.Dispose();
-                _zipLock.Dispose();
+                base.Dispose(disposing);
+                return;
             }
+
+            lock (_lifecycleLock)
+            {
+                if (_disposeStarted)
+                    return;
+
+                _disposeStarted = true;
+            }
+
+            _noActiveOperations.Wait();
+
+            _bookRef?.Dispose();
+            _bookRef = null;
+            _bookLock.Dispose();
+            _zipLock.Dispose();
+            _noActiveOperations.Dispose();
+
             base.Dispose(disposing);
+        }
+
+        private void EnterOperation()
+        {
+            lock (_lifecycleLock)
+            {
+                if (_disposeStarted)
+                    throw new ObjectDisposedException(nameof(EpubArchive));
+
+                if (_activeOperations++ == 0)
+                    _noActiveOperations.Reset();
+            }
+        }
+
+        private void ExitOperation()
+        {
+            lock (_lifecycleLock)
+            {
+                if (--_activeOperations == 0)
+                    _noActiveOperations.Set();
+            }
+        }
+
+        private sealed class OperationStream : Stream
+        {
+            private readonly Stream _inner;
+            private readonly Action _release;
+            private int _released;
+
+            public OperationStream(Stream inner, Action release)
+            {
+                _inner = inner;
+                _release = release;
+            }
+
+            public override bool CanRead => _inner.CanRead;
+            public override bool CanSeek => _inner.CanSeek;
+            public override bool CanWrite => _inner.CanWrite;
+            public override long Length => _inner.Length;
+            public override long Position { get => _inner.Position; set => _inner.Position = value; }
+            public override void Flush() => _inner.Flush();
+            public override Task FlushAsync(CancellationToken cancellationToken) => _inner.FlushAsync(cancellationToken);
+            public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+            public override int Read(Span<byte> buffer) => _inner.Read(buffer);
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => _inner.ReadAsync(buffer, offset, count, cancellationToken);
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _inner.ReadAsync(buffer, cancellationToken);
+            public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+            public override void SetLength(long value) => _inner.SetLength(value);
+            public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
+            public override void Write(ReadOnlySpan<byte> buffer) => _inner.Write(buffer);
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => _inner.WriteAsync(buffer, offset, count, cancellationToken);
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => _inner.WriteAsync(buffer, cancellationToken);
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    try
+                    {
+                        _inner.Dispose();
+                    }
+                    finally
+                    {
+                        Release();
+                    }
+                }
+
+                base.Dispose(disposing);
+            }
+
+            public override async ValueTask DisposeAsync()
+            {
+                try
+                {
+                    await _inner.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    Release();
+                }
+
+                GC.SuppressFinalize(this);
+            }
+
+            private void Release()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0)
+                    _release();
+            }
         }
     }
 }

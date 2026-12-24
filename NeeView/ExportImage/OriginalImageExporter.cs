@@ -46,7 +46,8 @@ namespace NeeView
 
         public async Task ExportAsync(Stream stream, bool decrypt, BitmapImageFormat format, IImageExporterOptions options, CancellationToken token)
         {
-            await _page.ArchiveEntry.OpenEntryAsync(decrypt, token);
+            using var input = await _page.ArchiveEntry.OpenEntryAsync(decrypt, token);
+            await input.CopyToAsync(stream, token);
         }
 
         public async Task ExportAsync(string path, bool isOverwrite, IImageExporterOptions options, CancellationToken token)
