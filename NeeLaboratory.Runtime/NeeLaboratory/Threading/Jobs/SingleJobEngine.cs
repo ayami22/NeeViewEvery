@@ -287,6 +287,15 @@ namespace NeeLaboratory.Threading.Jobs
                 if (disposing)
                 {
                     _engineCancellationTokenSource.Cancel();
+
+                    _readyEvent.Set();
+                    _activeEvent.Set();
+
+                    if (_thread is not null && _thread != Thread.CurrentThread)
+                    {
+                        _thread.Join();
+                    }
+
                     _engineCancellationTokenSource.Dispose();
 
                     _activeEvent.Dispose();

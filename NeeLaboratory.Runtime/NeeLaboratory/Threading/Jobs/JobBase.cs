@@ -28,6 +28,10 @@ namespace NeeLaboratory.Threading.Jobs
         /// 実行結果
         /// </summary>
         private JobState _state;
+        private readonly object _lifecycleLock = new();
+        private bool _isExecuting;
+        private bool _disposeRequested;
+        private bool _resourcesDisposed;
 
 
 
@@ -72,8 +76,16 @@ namespace NeeLaboratory.Threading.Jobs
         /// </summary>
         public void Cancel()
         {
-            if (_disposedValue) return;
+            lock (_lifecycleLock)
+            {
+                if (_resourcesDisposed) return;
 
+                CancelCore();
+            }
+        }
+
+        private void CancelCore()
+        {
             _tokenSource.Cancel();
 
             if (_state == JobState.None)
@@ -89,15 +101,20 @@ namespace NeeLaboratory.Threading.Jobs
         /// <returns></returns>
         public async Task ExecuteAsync()
         {
-            if (_disposedValue) return;
-
-            if (_complete.IsSet) return;
-
-            // cancel ?
-            if (_cancellationToken.IsCancellationRequested)
+            lock (_lifecycleLock)
             {
-                SetState(JobState.Canceled, true);
-                return;
+                if (_disposeRequested || _resourcesDisposed) return;
+
+                if (_complete.IsSet) return;
+
+                // cancel ?
+                if (_cancellationToken.IsCancellationRequested)
+                {
+                    SetState(JobState.Canceled, true);
+                    return;
+                }
+
+                _isExecuting = true;
             }
 
             // execute
@@ -119,6 +136,14 @@ namespace NeeLaboratory.Threading.Jobs
                 Debug.WriteLine($"Job {this}: excepted!!");
                 OnException(e);
                 throw;
+            }
+            finally
+            {
+                lock (_lifecycleLock)
+                {
+                    _isExecuting = false;
+                    DisposeResourcesIfPossible();
+                }
             }
         }
 
@@ -169,17 +194,29 @@ namespace NeeLaboratory.Threading.Jobs
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!_disposedValue)
+            lock (_lifecycleLock)
             {
+                if (_disposeRequested) return;
+
+                _disposeRequested = true;
+
                 if (disposing)
                 {
-                    Cancel();
-                    _tokenSource.Dispose();
-                    _complete.Dispose();
+                    CancelCore();
+                    DisposeResourcesIfPossible();
                 }
 
                 _disposedValue = true;
             }
+        }
+
+        private void DisposeResourcesIfPossible()
+        {
+            if (!_disposeRequested || _isExecuting || _resourcesDisposed) return;
+
+            _resourcesDisposed = true;
+            _tokenSource.Dispose();
+            _complete.Dispose();
         }
 
         public void Dispose()

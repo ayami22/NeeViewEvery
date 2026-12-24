@@ -456,7 +456,7 @@ namespace NeeView
             {
                 var quickAccessCollectionMemento = QuickAccessCollection.Current.CreateMemento();
                 SafetySave(quickAccessCollectionMemento.Save, QuickAccessFilePath, false);
-                _folderConfigFileStamp = FileStamp.Create(QuickAccessFilePath);
+                _quickAccessFileStamp = FileStamp.Create(QuickAccessFilePath);
             }
         }
 

@@ -243,9 +243,14 @@ namespace NeeView
                     _scheduler.QueueChanged -= Context_JobChanged;
 
                     _cancellationTokenSource.Cancel();
-                    _cancellationTokenSource.Dispose();
-
                     _event.Set();
+
+                    if (_thread is not null && _thread != Thread.CurrentThread)
+                    {
+                        _thread.Join();
+                    }
+
+                    _cancellationTokenSource.Dispose();
                     _event.Dispose();
                 }
             }

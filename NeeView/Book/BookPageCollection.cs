@@ -25,6 +25,8 @@ namespace NeeView
         private int _sortSeed;
         private string _searchKeyword = "";
         private CancellationTokenSource? _sortCancellationTokenSource;
+        private readonly object _sortLock = new();
+        private int _sortRequestVersion;
         private readonly Page _emptyPage;
         private bool _disposedValue = false;
         private readonly Searcher _searcher;
@@ -166,8 +168,11 @@ namespace NeeView
                     this.PagesSorting = null;
                     this.PagesSorted = null;
 
-                    _sortCancellationTokenSource?.Cancel();
-                    _sortCancellationTokenSource?.Dispose();
+                    lock (_sortLock)
+                    {
+                        _sortCancellationTokenSource?.Cancel();
+                        _sortCancellationTokenSource = null;
+                    }
 
                     foreach (var page in _sourcePages)
                     {
@@ -310,15 +315,57 @@ namespace NeeView
             if (_disposedValue) return;
             if (_sourcePages.Count <= 0) return;
 
-            _sortCancellationTokenSource?.Cancel();
-            _sortCancellationTokenSource?.Dispose();
-            _sortCancellationTokenSource = new();
-
-            Task.Run(() =>
+            CancellationTokenSource cancellationTokenSource;
+            lock (_sortLock)
             {
+                _sortCancellationTokenSource?.Cancel();
+                cancellationTokenSource = new CancellationTokenSource();
+                _sortCancellationTokenSource = cancellationTokenSource;
+            }
+
+            var token = cancellationTokenSource.Token;
+            var requestVersion = Interlocked.Increment(ref _sortRequestVersion);
+            var sortMode = _sortMode;
+            var searchKeyword = _searchKeyword;
+            var folderSortOrder = Config.Current.Book.FolderSortOrder;
+            var sourcePages = _sourcePages.ToList();
+
+            _ = Task.Run(() =>
+            {
+                var isSorting = false;
                 try
                 {
-                    UpdatePages(_sortMode, 0, _searchKeyword, _sortCancellationTokenSource.Token);
+                    AppDispatcher.Invoke(() =>
+                    {
+                        if (_disposedValue || token.IsCancellationRequested) return;
+
+                        PagesSorting?.Invoke(this, EventArgs.Empty);
+                        isSorting = true;
+                    });
+
+                    var pages = SearchPages(sourcePages, searchKeyword, token);
+                    var sortResult = BookPageSort.Sort(
+                        pages,
+                        sortMode,
+                        0,
+                        folderSortOrder,
+                        token);
+
+                    token.ThrowIfCancellationRequested();
+
+                    AppDispatcher.Invoke(() =>
+                    {
+                        if (_disposedValue
+                            || token.IsCancellationRequested
+                            || requestVersion != Volatile.Read(ref _sortRequestVersion))
+                        {
+                            return;
+                        }
+
+                        Pages = sortResult.Any() ? sortResult.Pages : [_emptyPage];
+                        _sortSeed = sortResult.SortSeed;
+                        PagesNumbering();
+                    });
                 }
                 catch (OperationCanceledException)
                 {
@@ -327,6 +374,23 @@ namespace NeeView
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"Error: SortException: {ex}");
+                }
+                finally
+                {
+                    if (isSorting)
+                    {
+                        AppDispatcher.Invoke(() => PagesSorted?.Invoke(this, EventArgs.Empty));
+                    }
+
+                    lock (_sortLock)
+                    {
+                        if (ReferenceEquals(_sortCancellationTokenSource, cancellationTokenSource))
+                        {
+                            _sortCancellationTokenSource = null;
+                        }
+                    }
+
+                    cancellationTokenSource.Dispose();
                 }
             });
         }
